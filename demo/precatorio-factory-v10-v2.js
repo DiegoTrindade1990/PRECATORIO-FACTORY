@@ -109,7 +109,7 @@ body{background:linear-gradient(180deg,#eef4f1 0%,#f8fafc 320px);color:#0f172a;l
 </div>
 <div style="margin-top:28px">
 <h3 style="font-size:16px;margin-bottom:12px">Fila por Cliente</h3>
-<div class="card" style="margin-bottom:12px;padding:12px 16px"><label style="font-size:12px;font-weight:700">Rubrica-base dos reflexos <span class="muted">(quais rubricas entram na base do 13º/férias — padrão: GAT 04.153 + GAT-AJ 08.358. Ex.: para perito criminal, use 04.001 RETP)</span></label><input id="baseInput" type="text" placeholder="Ex.: 04.153,08.358" value="04.153,08.358" style="width:100%;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"><label style="font-size:12px;font-weight:700">Licença-prêmio indenizada por ano <span class="muted">(opcional — ex.: 2022:1 = 1 licença indenizada em 2022)</span></label><input id="licInput" type="text" placeholder="Ex.: 2022:1" style="width:100%;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"><div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12px;font-weight:700">Período de (mês/ano)</label><input id="deInput" type="text" placeholder="Ex.: 05/2021" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div><div style="flex:1"><label style="font-size:12px;font-weight:700">Período até (mês/ano)</label><input id="ateInput" type="text" placeholder="Ex.: 04/2026" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div></div><div class="muted" style="margin-top:6px;font-size:11px">O cálculo dos reflexos usa só os meses de pagamento dentro do período. Vazio = todos os meses.</div></div><div id="totaisPorCliente" class="total-box"></div>
+<div class="card" style="margin-bottom:12px;padding:12px 16px"><label style="font-size:12px;font-weight:700">Rubrica-base dos reflexos <span class="muted">(quais rubricas entram na base do 13º/férias — padrão: GAT 04.153 + GAT-AJ 08.358. A ferramenta verifica antes de gerar: a rubrica precisa existir nos holerites e, no caso do RETP, o 13º não pode já incluí-la)</span></label><input id="baseInput" type="text" placeholder="Ex.: 04.153,08.358" value="04.153,08.358" style="width:100%;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"><label style="font-size:12px;font-weight:700">Licença-prêmio indenizada por ano <span class="muted">(opcional — ex.: 2022:1 = 1 licença indenizada em 2022)</span></label><input id="licInput" type="text" placeholder="Ex.: 2022:1" style="width:100%;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"><div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12px;font-weight:700">Período de (mês/ano)</label><input id="deInput" type="text" placeholder="Ex.: 05/2021" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div><div style="flex:1"><label style="font-size:12px;font-weight:700">Período até (mês/ano)</label><input id="ateInput" type="text" placeholder="Ex.: 04/2026" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div></div><div class="muted" style="margin-top:6px;font-size:11px">O cálculo dos reflexos usa só os meses de pagamento dentro do período. Vazio = todos os meses.</div></div><div id="totaisPorCliente" class="total-box"></div>
 <div class="card"><table class="table"><thead><tr><th>Cliente</th><th>Arquivo</th><th>Meses</th><th>Rubricas</th><th>Status</th><th>GAT 04.153</th><th>IRRF 70.012</th><th>GAT-AJ 08.358</th><th>Total base</th><th>Acao</th></tr></thead><tbody id="jobsBody"></tbody></table></div>
 </div>
 </div>
@@ -801,15 +801,17 @@ const src_default = {
       }
       const cn = cliente || ((jobs[0] && jobs[0].cliente) || "AUTOR");
       const fmt = (n) => Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      function paginaErro(titulo, corpo) { return "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>" + titulo + "</title><style>body{font-family:Arial,sans-serif;margin:40px;line-height:1.7;font-size:14px;max-width:760px}h1{font-size:18px}.box{border:2px solid #b91c1c;background:#fef2f2;padding:16px 20px;border-radius:8px}.box p{text-align:left}</style></head><body><h1>" + titulo + "</h1><div class=\"box\">" + corpo + "</div><p><a href=\"/\">Voltar à ferramenta</a></p></body></html>"; }
       const mesesMap = {};
       const decimoPago = {};
       jobs.forEach((j) => {
         Object.keys(j.decimoTerceiro || {}).forEach((a) => { decimoPago[a] = (decimoPago[a] || 0) + (j.decimoTerceiro[a] || 0); });
         (j.meses || []).forEach((mm) => {
           const key = mm.competencia;
-          if (!mesesMap[key]) mesesMap[key] = { competencia: key, gat: 0, gatAj: 0, irrf: 0, base: 0 };
+          if (!mesesMap[key]) mesesMap[key] = { competencia: key, gat: 0, gatAj: 0, irrf: 0, base: 0, rub: {} };
           const rub = mm.rubricas || {};
           const temRub = Object.keys(rub).length > 0;
+          if (temRub) Object.keys(rub).forEach((c) => { mesesMap[key].rub[c] = (mesesMap[key].rub[c] || 0) + rub[c]; });
           const g = temRub ? Math.abs(rub["04.153"] || 0) : (mm.gat || 0);
           const a = temRub ? Math.abs(rub["08.358"] || 0) : (mm.gatAj || 0);
           const ir = temRub ? Math.abs(rub["70.012"] || 0) + Math.abs(rub["70.013"] || 0) : (mm.irrf || 0);
@@ -831,6 +833,51 @@ const src_default = {
         const d = mesesMap[k]; tG += d.gat; tA += d.gatAj; tI += d.irrf; tB += d.base;
         return "<tr><td>" + d.competencia + '</td><td style="text-align:right">R$ ' + fmt(d.gat) + '</td><td style="text-align:right">R$ ' + fmt(d.gatAj) + '</td><td style="text-align:right">R$ ' + fmt(d.irrf) + '</td><td style="text-align:right"><b>R$ ' + fmt(d.base) + "</b></td></tr>";
       }).join("");
+      // ---- guarda 1 (lei): sem a rubrica-base na fila, não há tese a pedir ----
+      if (!jobs.length || tB === 0) {
+        const motivo = !jobs.length
+          ? "Não há holerites válidos na fila para este cliente."
+          : "Nenhum holerite na fila contém a rubrica-base " + baseCodes.join(", ") + " (" + nomeBase + "). Sem a rubrica nos holerites, não há tese a pedir sobre ela.";
+        const extra = ehBaseGat ? " A tese da GAT só se aplica a Delegado de Polícia, que é quem recebe a GAT (04.153). Confira a rubrica-base informada na tela." : " Confira a rubrica-base informada na tela e os holerites enviados.";
+        return new Response(paginaErro("Petição não gerada", "<p>" + motivo + extra + "</p><p>A ferramenta calcula apenas o que os holerites provam. Se houver outro fundamento para a ação (outra rubrica ou período), ajuste a rubrica-base e gere novamente.</p>"), { status: 422, headers: { "Content-Type": "text/html; charset=utf-8" } });
+      }
+      // ---- guarda 2 (lei): RETP já incluído no 13º — não há diferenças a pedir ----
+      // Compara o 13º pago (23.001) com o total de vencimentos da folha de dezembro
+      // do mesmo ano, menos a ajuda-custo (indenizatória, fora da base do 13º).
+      let avisoRetp = "";
+      if (baseCodes.includes("04.001")) {
+        const verif = [];
+        Object.keys(decimoPago).sort().forEach((ano) => {
+          const dez = mesesMap["12/" + ano];
+          if (!dez || !dez.rub || !Object.keys(dez.rub).length) { verif.push({ ano, estado: "sem dados" }); return; }
+          const rub = dez.rub;
+          let total = 0, ajuda = 0;
+          // Rubricas extraordinárias pagas em folha suplementar (bonificação por
+          // resultado 04.239 e terço de férias 16.005) não entram na remuneração
+          // de dezembro para fins de 13º — o 13º é calculado sobre a remuneração
+          // regular do mês, não sobre ajustes extraordinários.
+          const EXTRA = ["04.239", "16.005"];
+          Object.keys(rub).forEach((c) => { const v = rub[c]; if (EXTRA.includes(c)) return; if (v > 0) total += v; if ((c === "12.079" || c === "12.080") && v > 0) ajuda += v; });
+          const retp = Math.abs(rub["04.001"] || 0);
+          const pago = decimoPago[ano];
+          const comRetp = total - ajuda;
+          const semRetp = total - ajuda - retp;
+          if (Math.abs(pago - comRetp) <= 0.05) verif.push({ ano, estado: "incluído", pago, comRetp });
+          else if (Math.abs(pago - semRetp) <= 0.05) verif.push({ ano, estado: "excluído", pago, semRetp });
+          else verif.push({ ano, estado: "inconclusivo", pago, comRetp, semRetp });
+        });
+        const verificados = verif.filter((v) => v.estado === "incluído" || v.estado === "excluído");
+        if (verificados.length && verificados.every((v) => v.estado === "incluído")) {
+          const linhasV = verificados.map((v) => "<tr><td>" + v.ano + "</td><td style=\"text-align:right\">R$ " + fmt(v.pago) + "</td><td style=\"text-align:right\">R$ " + fmt(v.comRetp) + "</td></tr>").join("");
+          const corpo = "<p><b>O 13º salário já inclui o RETP em todos os anos verificados.</b> A comparação do 13º pago (rubrica 23.001) com o total de vencimentos da folha de dezembro do mesmo ano, menos a ajuda-custo (indenizatória, fora da base do 13º), prova a inclusão. Não há diferenças de RETP a pedir sobre o 13º, e o mesmo vale para férias e terço, que já são calculados sobre a remuneração que inclui o RETP.</p><table style=\"width:100%;border-collapse:collapse;font-size:12px\"><thead><tr><th>Ano</th><th>13º pago</th><th>Dezembro (base + RETP + demais, menos ajuda-custo)</th></tr></thead><tbody>" + linhasV + "</tbody></table><p>Se houver outro fundamento para a ação (outra rubrica ou período), gere a petição com a rubrica-base correspondente. Confira a tese com o advogado antes de protocolar.</p>";
+          return new Response(paginaErro("Petição não gerada — RETP já incluído no 13º", corpo), { status: 422, headers: { "Content-Type": "text/html; charset=utf-8" } });
+        }
+        if (verificados.some((v) => v.estado === "excluído")) {
+          avisoRetp = '<p class="nota"><b>Verificação do RETP:</b> em ' + verificados.filter((v) => v.estado === "excluído").map((v) => v.ano).join(", ") + ' o 13º pago foi menor que a remuneração de dezembro, ou seja, o RETP não estava incluído naqueles anos — há exclusão comprovada. Confira os demais anos com o advogado.</p>';
+        } else {
+          avisoRetp = '<p class="nota"><b>Verificação do RETP pendente:</b> não foi possível confirmar nos holerites anexados se o 13º inclui o RETP (faltam folhas de 13º ou folhas de dezembro). A tese só existe se o holerite provar a exclusão. Confira as folhas de dezembro com o advogado antes de protocolar.</p>';
+        }
+      }
       // ---- reflexos: mês de pagamento = folha + 1 mês; base = rubrica(s) escolhida(s) ----
       function proxMes(comp) {
         const p = comp.split("/"); let m = parseInt(p[0], 10) + 1; let y = parseInt(p[1], 10);
@@ -860,6 +907,11 @@ const src_default = {
           cur = proxMes(cur);
         }
       }
+      // ---- guarda 3 (lei): prescrição quinquenal — avisa, não corta em silêncio ----
+      const hoje = new Date();
+      const limitePresc = hoje.getFullYear() * 12 + (hoje.getMonth() + 1) - 60;
+      const prescritos = Array.from(pagMeses).filter((pm) => numMes(pm) < limitePresc).sort((a, b) => (a.split("/")[1] + a.split("/")[0]).localeCompare(b.split("/")[1] + b.split("/")[0]));
+      const avisoPresc = prescritos.length ? '<p class="nota"><b>Atenção — prescrição quinquenal:</b> os meses de pagamento ' + prescritos.join(", ") + ' estão há mais de 5 anos e podem estar prescritos (Decreto 20.910/1932; Súmula 85/STJ). O cálculo acima inclui esses meses; cabe ao advogado delimitar o período da ação.</p>' : "";
       let causa = 0;
       const linhasDer = anosOrd.map((y) => {
         const a = anos[y];
@@ -878,12 +930,13 @@ const src_default = {
         ? "Acao de Obrigacao de Fazer cumulada com Pagamento Retroativo - Inclusao da GAT na base de calculo do 13 salario, ferias, 1/3 de ferias e licenca-premio indenizada"
         : "Acao de Obrigacao de Fazer cumulada com Pagamento Retroativo - Inclusao da rubrica " + baseCodes.join(", ") + " na base de calculo do 13 salario, ferias, 1/3 de ferias e licenca-premio indenizada";
       const teseTexto = ehBaseGat
-        ? "Pretensão de inclusão da Gratificação por Acúmulo de Titularidade (GAT), rubricas 04.153 e 08.358 (GAT-AJ), na base de cálculo do 13º salário, das férias, do terço constitucional de férias e da licença-prêmio indenizada, conforme tese firmada no PUIL nº 0000016-85.2022.8.26.9021 e no ARE nº 1.488.554 AgR/SP (STF)."
+        ? "Pretensão de inclusão da Gratificação por Acúmulo de Titularidade (GAT), rubricas 04.153 e 08.358 (GAT-AJ), na base de cálculo do 13º salário, das férias, do terço constitucional de férias e da licença-prêmio indenizada. O PUIL nº 0000016-85.2022.8.26.9021 reconheceu a natureza remuneratória da GAT (tese fixada sobre a incidência de IRPF); as Turmas Recursais do TJSP estenderam a inclusão à base do 13º, das férias, do terço e da licença-prêmio indenizada. O ARE nº 1.488.554 AgR/SP (STF) é citado pelas Turmas Recursais sobre a natureza remuneratória da GAT para fins de teto — confirme o inteiro teor antes de citar."
         : "Pretensão de inclusão da rubrica " + nomeBase + ", na base de cálculo do 13º salário, das férias, do terço constitucional de férias e da licença-prêmio indenizada. Os reflexos abaixo são calculados sobre a rubrica-base indicada (13º = base/12; férias = base/12; 1/3 = férias/3; licença-prêmio = base/12 por licença indenizada). Confira a tese jurídica aplicável a esta rubrica antes de protocolar.";
       const notaBase = ehBaseGat
         ? "Valores extraídos diretamente dos Demonstrativos de Pagamento (holerites) da Fazenda SP anexados. A base de cada ano é a soma da GAT recebida (04.153 + 08.358) nas folhas pagas naquele ano — a folha de MM/YYYY é paga em MM+1/YYYY." + periodoTxt + " A rubrica 12.080 (ajuda-custo alimentação de plantão) não é IRRF e não entra nesta apuração. Confira os valores antes de protocolar."
         : "Valores extraídos diretamente dos Demonstrativos de Pagamento (holerites) da Fazenda SP anexados. A base de cada ano é a soma da rubrica " + nomeBase + " nas folhas pagas naquele ano — a folha de MM/YYYY é paga em MM+1/YYYY." + periodoTxt + " A rubrica 12.080 (ajuda-custo alimentação de plantão) não é IRRF e não entra nesta apuração. Confira a tese e os valores antes de protocolar.";
-      const p = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Peticao - " + cn + "</title><style>body{font-family:Times,serif;margin:40px;line-height:1.7;font-size:13px}h1{text-align:center;font-size:16px;text-transform:uppercase}h2{text-align:center;font-size:14px;text-transform:uppercase}table{width:100%;border-collapse:collapse;margin:20px 0;font-size:11px}th,td{border:1px solid #000;padding:6px 8px}th{background:#f0f0f0;text-align:center}.right{text-align:right}.total-row{background:#e8e8e8;font-weight:bold}p{text-align:justify}.nota{font-size:11px;color:#444}</style></head><body><h1>Excelentissimo Senhor Doutor Juiz de Direito da Vara da Fazenda Publica - Sao Paulo/SP</h1><p><b>" + cn.toUpperCase() + "</b>, policial civil, por seu advogado, vem propor</p><h2>" + teseTitulo + "</h2><p>" + teseTexto + "</p><h2 style=\"text-align:left\">1. Valores recebidos por competência (holerites anexados)</h2><table><thead><tr><th>Competência</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>IRRF 70.012</th><th>Base (" + baseCodes.join("+") + ")</th></tr></thead><tbody>" + linhas + '<tr class="total-row"><td>TOTAL</td><td class="right">R$ ' + fmt(tG) + '</td><td class="right">R$ ' + fmt(tA) + '</td><td class="right">R$ ' + fmt(tI) + '</td><td class="right">R$ ' + fmt(tB) + "</td></tr></tbody></table>" + avisoFaltas + "<h2 style=\"text-align:left\">2. Reflexos devidos por ano de pagamento (13º = base/12; férias = base/12; 1/3 = férias/3; licença-prêmio = base/12 por licença indenizada)</h2><table><thead><tr><th>Ano</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>Base total</th><th>13º salário</th><th>Férias</th><th>1/3 de férias</th><th>Licença-prêmio</th><th>Total devido</th></tr></thead><tbody>" + linhasDer + '<tr class="total-row"><td>TOTAL</td><td class="right" colspan="7">Valor da causa</td><td class="right">R$ ' + fmt(causa) + "</td></tr></tbody></table>" + decimoTxt + "<p>Da-se a causa o valor de R$ " + fmt(causa) + '.</p><p class="nota">' + notaBase + "</p><p style=\"text-align:right;margin-top:50px\">Sao Paulo, " + (new Date()).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) + "<br><br>_________________________<br>Advogado(a)<br>OAB/SP</p></body></html>";
+      const avisoLegal = '<div style="border:2px solid #92400e;background:#fffbeb;padding:12px 16px;border-radius:8px;margin:16px 0;font-size:12px"><b>Aviso legal:</b> documento gerado por ferramenta de apoio ao advogado. A tese jurídica e os valores devem ser conferidos por advogado antes do protocolo. A ferramenta não substitui a análise jurídica e não protocola ações.</div>';
+      const p = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Peticao - " + cn + "</title><style>body{font-family:Times,serif;margin:40px;line-height:1.7;font-size:13px}h1{text-align:center;font-size:16px;text-transform:uppercase}h2{text-align:center;font-size:14px;text-transform:uppercase}table{width:100%;border-collapse:collapse;margin:20px 0;font-size:11px}th,td{border:1px solid #000;padding:6px 8px}th{background:#f0f0f0;text-align:center}.right{text-align:right}.total-row{background:#e8e8e8;font-weight:bold}p{text-align:justify}.nota{font-size:11px;color:#444}</style></head><body><h1>Excelentissimo Senhor Doutor Juiz de Direito da Vara da Fazenda Publica - Sao Paulo/SP</h1><p><b>" + cn.toUpperCase() + "</b>, policial civil, por seu advogado, vem propor</p><h2>" + teseTitulo + "</h2>" + avisoLegal + "<p>" + teseTexto + "</p><h2 style=\"text-align:left\">1. Valores recebidos por competência (holerites anexados)</h2><table><thead><tr><th>Competência</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>IRRF 70.012</th><th>Base (" + baseCodes.join("+") + ")</th></tr></thead><tbody>" + linhas + '<tr class="total-row"><td>TOTAL</td><td class="right">R$ ' + fmt(tG) + '</td><td class="right">R$ ' + fmt(tA) + '</td><td class="right">R$ ' + fmt(tI) + '</td><td class="right">R$ ' + fmt(tB) + "</td></tr></tbody></table>" + avisoFaltas + avisoRetp + avisoPresc + "<h2 style=\"text-align:left\">2. Reflexos devidos por ano de pagamento (13º = base/12; férias = base/12; 1/3 = férias/3; licença-prêmio = base/12 por licença indenizada)</h2><table><thead><tr><th>Ano</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>Base total</th><th>13º salário</th><th>Férias</th><th>1/3 de férias</th><th>Licença-prêmio</th><th>Total devido</th></tr></thead><tbody>" + linhasDer + '<tr class="total-row"><td>TOTAL</td><td class="right" colspan="7">Valor da causa</td><td class="right">R$ ' + fmt(causa) + "</td></tr></tbody></table>" + decimoTxt + "<p>Da-se a causa o valor de R$ " + fmt(causa) + '.</p><p class="nota">' + notaBase + "</p><p style=\"text-align:right;margin-top:50px\">Sao Paulo, " + (new Date()).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) + "<br><br>_________________________<br>Advogado(a)<br>OAB/SP</p></body></html>";
       return new Response(p, { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
 
