@@ -153,6 +153,7 @@ function setupButtons(){
   if(fb)fb.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();$("folderInput").click()});
   if(cb)cb.addEventListener("click",async function(){if(confirm("Limpar toda a fila?")){await fetch("/api/clear",{method:"POST"});loadJobs()}});
   if(db)db.addEventListener("click",handleDrive);
+  document.addEventListener("click",function(e){var b=e.target.closest?e.target.closest("[data-peticao]"):null;if(b)gerarPeticao(decodeURIComponent(b.dataset.c))});
   if(cv)cv.addEventListener("click",function(){$("validateModal").classList.remove("active")});
   if(cf)cf.addEventListener("click",runExtraction);
   if(sq)sq.addEventListener("click",enviarFila);
@@ -545,11 +546,11 @@ async function loadJobs(){
     var pc={};
     jobs.forEach(function(j){if(!pc[j.cliente])pc[j.cliente]={gat:0,ir:0,aj:0,base:0,qtd:0,meses:0};pc[j.cliente].gat+=j.totalGat||0;pc[j.cliente].ir+=j.totalIr||0;pc[j.cliente].aj+=j.totalGatAj||0;pc[j.cliente].base+=baseDeJob(j);pc[j.cliente].qtd++;pc[j.cliente].meses+=(j.meses?j.meses.length:0)});
     var th="";
-    Object.keys(pc).forEach(function(c){var d=pc[c];th+="<div class=total-card cliente><span>"+c+" ("+d.qtd+" arq · "+d.meses+" meses)</span><b>R$ "+fmtBR(d.base)+"</b><div class=muted>Base ("+baseCodes.join("+")+") R$ "+fmtBR(d.base)+" · GAT R$ "+fmtBR(d.gat)+" · GAT-AJ R$ "+fmtBR(d.aj)+" · IRRF R$ "+fmtBR(d.ir)+"</div><button class=btn-gold style=margin-top:10px;font-size:11px data-c="+encodeURIComponent(c)+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></div>"});
+    Object.keys(pc).forEach(function(c){var d=pc[c];th+="<div class=total-card cliente><span>"+c+" ("+d.qtd+" arq · "+d.meses+" meses)</span><b>R$ "+fmtBR(d.base)+"</b><div class=muted>Base ("+baseCodes.join("+")+") R$ "+fmtBR(d.base)+" · GAT R$ "+fmtBR(d.gat)+" · GAT-AJ R$ "+fmtBR(d.aj)+" · IRRF R$ "+fmtBR(d.ir)+"</div><button class=btn-gold style=margin-top:10px;font-size:11px data-c="+encodeURIComponent(c)+" data-peticao=1>Peticao</button></div>"});
     $("totaisPorCliente").innerHTML=th;
     $("jobsBody").innerHTML=jobs.map(function(j){
       var pill=j.status==="CONCLUIDO"?"<span class='pill pill-ok'>CONCLUÍDO</span>":"<span class='pill pill-err'>ERRO</span>";
-      return "<tr><td><b>"+(j.cliente||"-")+"</b></td><td>"+j.filename+"</td><td>"+(j.meses?j.meses.length:0)+"</td><td style=font-size:11px>"+resumoRubricas(j)+"</td><td>"+pill+"</td><td>R$ "+fmtBR(j.totalGat||0)+"</td><td>R$ "+fmtBR(j.totalIr||0)+"</td><td>R$ "+fmtBR(j.totalGatAj||0)+"</td><td><b>R$ "+fmtBR(baseDeJob(j))+"</b></td><td><button class=btn style=font-size:10px;padding:5px data-c="+encodeURIComponent(j.cliente||"")+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></td></tr>"}).join("");
+      return "<tr><td><b>"+(j.cliente||"-")+"</b></td><td>"+j.filename+"</td><td>"+(j.meses?j.meses.length:0)+"</td><td style=font-size:11px>"+resumoRubricas(j)+"</td><td>"+pill+"</td><td>R$ "+fmtBR(j.totalGat||0)+"</td><td>R$ "+fmtBR(j.totalIr||0)+"</td><td>R$ "+fmtBR(j.totalGatAj||0)+"</td><td><b>R$ "+fmtBR(baseDeJob(j))+"</b></td><td><button class=btn style=font-size:10px;padding:5px data-c="+encodeURIComponent(j.cliente||"")+" data-peticao=1>Peticao</button></td></tr>"}).join("");
   }catch(e){console.error(e)}
 }
 function gerarPeticao(c){var q="";try{var bi=document.getElementById("baseInput");var li=document.getElementById("licInput");var di=document.getElementById("deInput");var ai=document.getElementById("ateInput");if(bi&&bi.value.trim())q+="&base="+encodeURIComponent(bi.value.trim());if(li&&li.value.trim())q+="&lic="+encodeURIComponent(li.value.trim());if(di&&di.value.trim())q+="&de="+encodeURIComponent(di.value.trim());if(ai&&ai.value.trim())q+="&ate="+encodeURIComponent(ai.value.trim())}catch(_){}window.open("/api/peticao?cliente="+encodeURIComponent(c)+q,"_blank")}
