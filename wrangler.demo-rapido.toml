@@ -1,0 +1,9 @@
+# Precatório Factory — demonstração rápida (vitrine leve, sem login)
+# Deploy HOJE é manual; este arquivo só existe para o deploy via GitHub Actions
+# (workflow manual em .github/workflows/deploy-workers.yml).
+# Compatibilidade idêntica à do deploy manual atual: 2024-09-23 + nodejs_compat.
+# Este Worker não usa KV nem segredos: só serve a página.
+name = "precatorio-factory-demo-rapido"
+main = "demo/precatorio-factory-demo-rapido.js"
+compatibility_date = "2024-09-23"
+compatibility_flags = ["nodejs_compat"]
