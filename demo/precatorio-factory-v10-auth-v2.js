@@ -297,7 +297,7 @@ body{background:linear-gradient(180deg,#eef4f1 0%,#f8fafc 320px);color:#0f172a;l
 </div>
 <div style="margin-top:28px">
 <h3 style="font-size:16px;margin-bottom:12px">Fila por Cliente</h3>
-<div id="totaisPorCliente" class="total-box"></div>
+<div class="card" style="margin-bottom:12px;padding:12px 16px"><label style="font-size:12px;font-weight:700">Licença-prêmio indenizada por ano <span class="muted">(opcional — ex.: 2022:1 = 1 licença indenizada em 2022)</span></label><input id="licInput" type="text" placeholder="Ex.: 2022:1" style="width:100%;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"><div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12px;font-weight:700">Período de (mês/ano)</label><input id="deInput" type="text" placeholder="Ex.: 05/2021" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div><div style="flex:1"><label style="font-size:12px;font-weight:700">Período até (mês/ano)</label><input id="ateInput" type="text" placeholder="Ex.: 04/2026" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div></div><div class="muted" style="margin-top:6px;font-size:11px">O cálculo dos reflexos usa só os meses de pagamento dentro do período. Vazio = todos os meses.</div></div><div id="totaisPorCliente" class="total-box"></div>
 <div class="card"><table class="table"><thead><tr><th>Cliente</th><th>Arquivo</th><th>Meses</th><th>Status</th><th>GAT 04.153</th><th>IRRF 70.012</th><th>GAT-AJ 08.358</th><th>Total GAT</th><th>Acao</th></tr></thead><tbody id="jobsBody"></tbody></table></div>
 </div>
 </div>
@@ -670,7 +670,7 @@ async function loadJobs(){
       return "<tr><td><b>"+(j.cliente||"-")+"</b></td><td>"+j.filename+"</td><td>"+(j.meses?j.meses.length:0)+"</td><td>"+pill+"</td><td>R$ "+fmtBR(j.totalGat||0)+"</td><td>R$ "+fmtBR(j.totalIr||0)+"</td><td>R$ "+fmtBR(j.totalGatAj||0)+"</td><td><b>R$ "+fmtBR((j.totalGat||0)+(j.totalGatAj||0))+"</b></td><td><button class=btn style=font-size:10px;padding:5px data-c="+encodeURIComponent(j.cliente||"")+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></td></tr>"}).join("");
   }catch(e){console.error(e)}
 }
-function gerarPeticao(c){window.open("/api/peticao?cliente="+encodeURIComponent(c),"_blank")}
+function gerarPeticao(c){var q="";try{var li=document.getElementById("licInput");var di=document.getElementById("deInput");var ai=document.getElementById("ateInput");if(li&&li.value.trim())q+="&lic="+encodeURIComponent(li.value.trim());if(di&&di.value.trim())q+="&de="+encodeURIComponent(di.value.trim());if(ai&&ai.value.trim())q+="&ate="+encodeURIComponent(ai.value.trim())}catch(_){}window.open("/api/peticao?cliente="+encodeURIComponent(c)+q,"_blank")}
 window.gerarPeticao=gerarPeticao;
 setupButtons();
 if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",setupButtons)}
@@ -878,9 +878,17 @@ const src_default = {
       return json(jobs.slice(0, 200));
     }
 
-    // ---- /api/peticao: tabela por competência, rótulos corrigidos ----
+    // ---- /api/peticao: tabela por competência + reflexos (13º/férias/1/3/licença) ----
     if (url.pathname === "/api/peticao" && request.method === "GET") {
       const cliente = url.searchParams.get("cliente") || "";
+      const licRaw = url.searchParams.get("lic") || "";
+      const licMap = {};
+      licRaw.split(",").forEach((p) => { const m = p.trim().match(/^(\d{4})\s*:\s*(\d+)$/); if (m) licMap[m[1]] = parseInt(m[2], 10); });
+      const deRaw = url.searchParams.get("de") || "";
+      const ateRaw = url.searchParams.get("ate") || "";
+      function numMes(c) { const p = c.split("/"); return parseInt(p[1], 10) * 12 + parseInt(p[0], 10); }
+      const deN = /^\d{2}\/\d{4}$/.test(deRaw) ? numMes(deRaw) : null;
+      const ateN = /^\d{2}\/\d{4}$/.test(ateRaw) ? numMes(ateRaw) : null;
       const list = await kvJobs(kv, email);
       const jobs = [];
       for (const k of list.keys) {
@@ -908,8 +916,48 @@ const src_default = {
         const d = mesesMap[k]; tG += d.gat; tA += d.gatAj; tI += d.irrf;
         return "<tr><td>" + d.competencia + '</td><td style="text-align:right">R$ ' + fmt(d.gat) + '</td><td style="text-align:right">R$ ' + fmt(d.gatAj) + '</td><td style="text-align:right">R$ ' + fmt(d.irrf) + '</td><td style="text-align:right"><b>R$ ' + fmt(d.gat + d.gatAj) + "</b></td></tr>";
       }).join("");
-      const total = tG + tA;
-      const p = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Peticao - " + cn + "</title><style>body{font-family:Times,serif;margin:40px;line-height:1.7;font-size:13px}h1{text-align:center;font-size:16px;text-transform:uppercase}h2{text-align:center;font-size:14px;text-transform:uppercase}table{width:100%;border-collapse:collapse;margin:20px 0;font-size:11px}th,td{border:1px solid #000;padding:6px 8px}th{background:#f0f0f0;text-align:center}.right{text-align:right}.total-row{background:#e8e8e8;font-weight:bold}p{text-align:justify}.nota{font-size:11px;color:#444}</style></head><body><h1>Excelentissimo Senhor Doutor Juiz de Direito da Vara da Fazenda Publica - Sao Paulo/SP</h1><p><b>" + cn.toUpperCase() + "</b>, policial civil, por seu advogado, vem propor</p><h2>Acao de Cobranca - GAT 04.153 + IRRF 70.012</h2><p>Pretensão de inclusão da Gratificação por Acúmulo de Titularidade (GAT), rubrica 04.153, na base de cálculo do 13º salário, terço constitucional de férias e licença-prêmio indenizada.</p><table><thead><tr><th>Competência</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>IRRF 70.012</th><th>Total GAT</th></tr></thead><tbody>" + linhas + '<tr class="total-row"><td>TOTAL</td><td class="right">R$ ' + fmt(tG) + '</td><td class="right">R$ ' + fmt(tA) + '</td><td class="right">R$ ' + fmt(tI) + '</td><td class="right">R$ ' + fmt(total) + "</td></tr></tbody></table><p>Da-se a causa o valor de R$ " + fmt(total) + '.</p><p class="nota">Valores extraídos diretamente dos Demonstrativos de Pagamento (holerites) da Fazenda SP anexados. A rubrica 12.080 (ajuda-custo alimentação de plantão) não é IRRF e não entra nesta apuração. Confira os valores antes de protocolar.</p><p style="text-align:right;margin-top:50px">Sao Paulo, ' + (new Date()).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) + "<br><br>_________________________<br>Advogado(a)<br>OAB/SP</p></body></html>";
+      // ---- reflexos: mês de pagamento = folha + 1 mês; base = GAT 04.153 + GAT-AJ 08.358 ----
+      function proxMes(comp) {
+        const p = comp.split("/"); let m = parseInt(p[0], 10) + 1; let y = parseInt(p[1], 10);
+        if (m > 12) { m = 1; y += 1; }
+        return (m < 10 ? "0" + m : "" + m) + "/" + y;
+      }
+      const anos = {};
+      const pagMeses = new Set();
+      chaves.forEach((k) => {
+        const pm = proxMes(k);
+        if (deN !== null && numMes(pm) < deN) return;
+        if (ateN !== null && numMes(pm) > ateN) return;
+        pagMeses.add(pm);
+        const y = pm.split("/")[1];
+        if (!anos[y]) anos[y] = { ano: y, gat: 0, aj: 0 };
+        anos[y].gat += mesesMap[k].gat;
+        anos[y].aj += mesesMap[k].gatAj;
+      });
+      const anosOrd = Object.keys(anos).sort();
+      const faltas = [];
+      if (anosOrd.length) {
+        const todas = Array.from(pagMeses).sort((a, b) => (a.split("/")[1] + a.split("/")[0]).localeCompare(b.split("/")[1] + b.split("/")[0]));
+        let cur = todas[0]; const fim = todas[todas.length - 1];
+        while (cur !== fim) {
+          if (!pagMeses.has(cur)) faltas.push(cur);
+          cur = proxMes(cur);
+        }
+      }
+      let causa = 0;
+      const linhasDer = anosOrd.map((y) => {
+        const a = anos[y];
+        const base = a.gat + a.aj;
+        const d13 = base / 12, fer = base / 12, terco = fer / 3;
+        const nLic = licMap[y] || 0;
+        const lic = (base / 12) * nLic;
+        const tot = d13 + fer + terco + lic;
+        causa += tot;
+        return "<tr><td>" + y + '</td><td style="text-align:right">R$ ' + fmt(a.gat) + '</td><td style="text-align:right">R$ ' + fmt(a.aj) + '</td><td style="text-align:right">R$ ' + fmt(base) + '</td><td style="text-align:right">R$ ' + fmt(d13) + '</td><td style="text-align:right">R$ ' + fmt(fer) + '</td><td style="text-align:right">R$ ' + fmt(terco) + '</td><td style="text-align:right">R$ ' + fmt(lic) + (nLic ? " (" + nLic + " licença" + (nLic > 1 ? "s" : "") + ")" : "") + '</td><td style="text-align:right"><b>R$ ' + fmt(tot) + "</b></td></tr>";
+      }).join("");
+      const avisoFaltas = faltas.length ? '<p class="nota"><b>Atenção — meses de pagamento sem holerite na fila (não entraram no cálculo):</b> ' + faltas.join(", ") + '. Se você tiver esses holerites, envie-os e gere a petição novamente.</p>' : "";
+      const periodoTxt = (deRaw || ateRaw) ? (" Período considerado (meses de pagamento): " + (deRaw || "início") + " a " + (ateRaw || "fim") + ".") : "";
+      const p = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Peticao - " + cn + "</title><style>body{font-family:Times,serif;margin:40px;line-height:1.7;font-size:13px}h1{text-align:center;font-size:16px;text-transform:uppercase}h2{text-align:center;font-size:14px;text-transform:uppercase}table{width:100%;border-collapse:collapse;margin:20px 0;font-size:11px}th,td{border:1px solid #000;padding:6px 8px}th{background:#f0f0f0;text-align:center}.right{text-align:right}.total-row{background:#e8e8e8;font-weight:bold}p{text-align:justify}.nota{font-size:11px;color:#444}</style></head><body><h1>Excelentissimo Senhor Doutor Juiz de Direito da Vara da Fazenda Publica - Sao Paulo/SP</h1><p><b>" + cn.toUpperCase() + "</b>, policial civil, por seu advogado, vem propor</p><h2>Acao de Obrigacao de Fazer cumulada com Pagamento Retroativo - Inclusao da GAT na base de calculo do 13 salario, ferias, 1/3 de ferias e licenca-premio indenizada</h2><p>Pretensão de inclusão da Gratificação por Acúmulo de Titularidade (GAT), rubricas 04.153 e 08.358 (GAT-AJ), na base de cálculo do 13º salário, das férias, do terço constitucional de férias e da licença-prêmio indenizada, conforme tese firmada no PUIL nº 0000016-85.2022.8.26.9021 e no ARE nº 1.488.554 AgR/SP (STF).</p><h2 style=\"text-align:left\">1. GAT recebida por competência (holerites anexados)</h2><table><thead><tr><th>Competência</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>IRRF 70.012</th><th>Total GAT</th></tr></thead><tbody>" + linhas + '<tr class="total-row"><td>TOTAL</td><td class="right">R$ ' + fmt(tG) + '</td><td class="right">R$ ' + fmt(tA) + '</td><td class="right">R$ ' + fmt(tI) + '</td><td class="right">R$ ' + fmt(tG + tA) + "</td></tr></tbody></table>" + avisoFaltas + "<h2 style=\"text-align:left\">2. Reflexos devidos por ano de pagamento (13º = base/12; férias = base/12; 1/3 = férias/3; licença-prêmio = base/12 por licença indenizada)</h2><table><thead><tr><th>Ano</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>Base total</th><th>13º salário</th><th>Férias</th><th>1/3 de férias</th><th>Licença-prêmio</th><th>Total devido</th></tr></thead><tbody>" + linhasDer + '<tr class="total-row"><td>TOTAL</td><td class="right" colspan="7">Valor da causa</td><td class="right">R$ ' + fmt(causa) + "</td></tr></tbody></table><p>Da-se a causa o valor de R$ " + fmt(causa) + '.</p><p class="nota">Valores extraídos diretamente dos Demonstrativos de Pagamento (holerites) da Fazenda SP anexados. A base de cada ano é a soma da GAT recebida (04.153 + 08.358) nas folhas pagas naquele ano — a folha de MM/YYYY é paga em MM+1/YYYY.' + periodoTxt + ' A rubrica 12.080 (ajuda-custo alimentação de plantão) não é IRRF e não entra nesta apuração. Confira os valores antes de protocolar.</p><p style="text-align:right;margin-top:50px">Sao Paulo, ' + (new Date()).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) + "<br><br>_________________________<br>Advogado(a)<br>OAB/SP</p></body></html>";
       return new Response(p, { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
 
@@ -921,7 +969,6 @@ const src_default = {
   },
   async queue(batch, env, ctx) { return; },
 };
-
 export {
   PF_AUTH_WORKER as default
 };
