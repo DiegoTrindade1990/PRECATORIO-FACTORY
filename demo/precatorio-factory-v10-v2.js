@@ -1,0 +1,736 @@
+// ===== Precatório Factory V10 — v2 (extração REAL) =====
+// Mudanças v2 (2026-12-10):
+// - Extração REAL no navegador (pdf.js): lê o texto do holerite da Fazenda SP
+//   e apura por competência as rubricas 04.153 (GAT), 08.358 (GAT-AJ),
+//   70.012/70.013 (IRRF) e 12.080 (ajuda-custo, NÃO é IR).
+// - NUNCA mais valores inventados: sem extração real, o job fica ERRO.
+// - ZIP recursivo (ZIP dentro de ZIP, pasta dentro de ZIP), pasta local,
+//   arrastar pasta, Drive arquivo E pasta, OneDrive.
+// - Barra de progresso + botão "Enviar para a fila" depois da extração.
+// - Jobs salvos no KV por usuário (o Worker não tem D1/R2).
+// - Petição com tabela por competência e rótulos corrigidos.
+const ASAAS_LINK = "https://www.asaas.com/000/c/i8vhhkwdtbfigndg";
+const DEMO_URL = "https://precatorio-factory-demo.diegoferreiratrindade.workers.dev/";
+
+const HTML = `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Precatorio Factory V10</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"><\/script>
+<script>pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";<\/script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"><\/script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif}
+body{background:linear-gradient(180deg,#eef4f1 0%,#f8fafc 320px);color:#0f172a;line-height:1.55}
+.header{padding:14px 24px;background:#0b1220;color:#fff;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:10;box-shadow:0 4px 20px rgba(11,18,32,.25);gap:12px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:15px;letter-spacing:.04em}
+.badge{background:#10b981;color:#fff;padding:4px 12px;border-radius:999px;font-size:11px;font-weight:800}
+.top-link{color:#a7f3d0;font-size:12.5px;font-weight:700;text-decoration:none}
+.container{max-width:1280px;margin:20px auto;padding:0 16px}
+.hero{background:linear-gradient(135deg,#0b1220 0%,#0f3d2c 55%,#0f9d6e 130%);border-radius:26px;padding:30px;color:#fff;box-shadow:0 20px 50px -20px rgba(11,18,32,.55);margin-bottom:16px}
+.hero h1{font-size:clamp(22px,3.5vw,32px);letter-spacing:-.02em;line-height:1.15}
+.hero p{color:#d1fae5;margin-top:8px;max-width:640px}
+.hero .stats{display:flex;gap:20px;flex-wrap:wrap;margin-top:18px;padding-top:16px;border-top:1px solid rgba(255,255,255,.18)}
+.hero .stats b{display:block;font-size:18px}
+.hero .stats span{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#a7f3d0;font-weight:700}
+.drop{border:2px dashed #94a3b8;border-radius:20px;padding:36px 24px;text-align:center;background:#fff;cursor:pointer;margin-top:16px;transition:.15s}
+.drop:hover{border-color:#0f9d6e;background:#f3fbf8}
+.btn{background:#0f172a;color:#fff;border:0;padding:11px 20px;border-radius:999px;font-weight:700;cursor:pointer;font-size:13px}
+.btn:hover{background:#1e293b}
+.btn:disabled{opacity:.5;cursor:wait}
+.btn-green{background:#0f9d6e}
+.btn-green:hover{background:#0b7d57}
+.btn-gold{background:#f59e0b;color:#3b2600}
+.btn-gold:hover{background:#fbbf24}
+.btn-red{background:#ef4444}
+.btn-blue{background:#2563eb}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:18px;margin-top:16px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 10px 28px -18px rgba(15,23,42,.25)}
+.table{width:100%;border-collapse:collapse}
+.table th{font-size:10px;color:#64748b;text-align:left;padding:10px 8px;border-bottom:1px solid #e2e8f0;text-transform:uppercase;letter-spacing:.06em}
+.table td{padding:11px 8px;border-bottom:1px solid #f1f5f9;font-size:12px}
+.input{padding:11px 14px;border:1px solid #e2e8f0;border-radius:12px;font-size:13px;background:#fff}
+.input:focus{outline:none;border-color:#0f9d6e;box-shadow:0 0 0 3px rgba(15,157,110,.15)}
+.drive-box{background:#eff6ff;border:1px solid #bfdbfe;border-radius:16px;padding:16px;margin-top:12px}
+.total-box{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:16px}
+.total-card{background:#0b1220;color:#fff;padding:18px;border-radius:16px;text-align:center}
+.total-card.cliente{background:#fff;color:#0f172a;border:2px solid #0b1220}
+.total-card b{font-size:19px;display:block;margin-top:6px}
+.modal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(15,23,42,0.6);display:none;align-items:center;justify-content:center;z-index:1000;padding:16px}
+.modal.active{display:flex}
+.modal-content{background:#fff;border-radius:20px;padding:24px;max-width:760px;width:100%;max-height:88vh;overflow:auto}
+.vrow{display:flex;gap:10px;align-items:center;padding:10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;margin-bottom:8px}
+.price{display:inline-block;background:#fff;border:1px solid #e2e8f0;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:700;margin-top:14px}
+.price b{color:#0b7d57}
+.progress{height:14px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin:10px 0}
+.progress>div{height:100%;background:#0f9d6e;width:0%;transition:width .2s}
+.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:11px;font-weight:800}
+.pill-ok{background:#dcfce7;color:#166534}
+.pill-err{background:#fee2e2;color:#991b1b}
+.pill-warn{background:#fef3c7;color:#92400e}
+.muted{font-size:12px;color:#64748b}
+.step{display:none}
+.step.on{display:block}
+</style></head><body>
+<div class="header"><div class="logo">PRECATORIO FACTORY <span style="font-size:11px;color:#94a3b8">V10 · FERRAMENTA COMPLETA</span></div><div style="display:flex;gap:16px;align-items:center"><a class="top-link" href="https://precatorio-factory-demo.diegoferreiratrindade.workers.dev/">Ver demonstração →</a><form method="POST" action="/api/auth/logout" style="margin:0"><button type="submit" style="background:none;border:0;color:#94a3b8;font-size:12px;cursor:pointer">Sair</button></form><div class="badge">ONLINE</div></div></div>
+<div class="container">
+<div class="hero"><div style="font-size:11px;font-weight:800;letter-spacing:.12em;color:#6ee7b7">PRECATÓRIO FACTORY · FERRAMENTA COMPLETA</div><h1 style="margin-top:8px">Processe dezenas de holerites de uma vez.</h1><p>Arraste os PDFs da Fazenda SP, um ZIP, uma pasta ou cole um link do Google Drive (arquivo ou pasta). O sistema lê o holerite de verdade e apura GAT 04.153, IRRF 70.012 e GAT-AJ 08.358 por competência, por cliente — e entrega a petição pronta.</p><div class="stats"><div><b>Drive · ZIP · Pasta · PDF</b><span>qualquer origem</span></div><div><b>GAT · IRRF · GAT-AJ</b><span>rubricas reais do holerite</span></div><div><b>Por cliente</b><span>fila organizada</span></div></div><a class="price" href="https://www.asaas.com/000/c/i8vhhkwdtbfigndg" target="_blank" rel="noopener" style="text-decoration:none;color:#0f172a">Assinar — <b>R$ 97/mês</b> · 7 dias grátis, sem cartão →</a></div>
+<div class="card">
+<div style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;align-items:center">
+<input id="clienteGlobal" class="input" placeholder="Nome do Cliente OBRIGATORIO" style="flex:1;min-width:300px;font-weight:600">
+<button class="btn btn-red" id="clearBtn" type="button">Limpar Fila</button>
+<button class="btn" id="pickFolderBtn" type="button">Pasta com nome</button>
+</div>
+<div class="drive-box">
+<div style="font-size:12px;font-weight:700;color:#1e40af;margin-bottom:8px">GOOGLE DRIVE / ONEDRIVE — ARQUIVO OU PASTA</div>
+<div style="display:flex;gap:10px;flex-wrap:wrap">
+<input id="driveUrl" class="input" placeholder="Cole o link do Google Drive (arquivo ou pasta)" style="flex:1;min-width:300px">
+<button class="btn btn-blue" id="driveBtn" type="button">Baixar e Processar</button>
+</div>
+<div style="font-size:11px;color:#64748b;margin-top:6px">O arquivo ou a pasta precisa estar público: no Drive, botão direito → Compartilhar → "Qualquer pessoa com o link" → Leitor. Pasta baixa todos os arquivos dentro dela.</div>
+<div id="driveResult" style="margin-top:8px;font-size:12px"></div>
+</div>
+<div id="drop" class="drop">
+<div style="font-size:32px">INBOX</div>
+<div style="font-weight:800;margin-top:10px">Arraste PDFs da Fazenda SP, ZIP, RAR ou uma pasta inteira</div>
+<div class="muted" style="margin-top:6px">Vale ZIP dentro de ZIP, pasta dentro de ZIP, pasta do computador e arquivo do Drive. Arquivos que não são holerite (RG, contrato, planilha) são ignorados e avisados.</div>
+<div style="margin-top:16px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+<button class="btn" id="pickBtn" type="button">Selecionar arquivos</button>
+<button class="btn btn-green" id="pickZipBtn" type="button">Selecionar ZIP/RAR</button>
+</div>
+</div>
+<input type="file" id="fileInput" accept=".pdf,.zip,.rar" multiple style="display:none">
+<input type="file" id="zipInput" accept=".zip,.rar" multiple style="display:none">
+<input type="file" id="folderInput" webkitdirectory directory multiple style="display:none">
+<div id="success" style="margin-top:12px"></div>
+<div id="progressPanel" class="card" style="display:none;margin-top:12px">
+<div style="font-weight:800" id="progressTitle">Processando...</div>
+<div class="progress"><div id="progressBar"></div></div>
+<div id="progressText" class="muted">Aguarde...</div>
+</div>
+</div>
+<div style="margin-top:28px">
+<h3 style="font-size:16px;margin-bottom:12px">Fila por Cliente</h3>
+<div id="totaisPorCliente" class="total-box"></div>
+<div class="card"><table class="table"><thead><tr><th>Cliente</th><th>Arquivo</th><th>Meses</th><th>Status</th><th>GAT 04.153</th><th>IRRF 70.012</th><th>GAT-AJ 08.358</th><th>Total GAT</th><th>Acao</th></tr></thead><tbody id="jobsBody"></tbody></table></div>
+</div>
+</div>
+<div id="validateModal" class="modal"><div class="modal-content">
+<div id="stepValidate" class="step on">
+<h3>1 · Confirmar o cliente</h3>
+<p class="muted">Confira o cliente de cada arquivo. O nome vem da pasta ou do nome do arquivo — corrija se estiver errado.</p>
+<div id="validateList" style="margin:16px 0"></div>
+<div id="validateIgnored" style="margin:0 0 12px"></div>
+<div style="display:flex;gap:10px;justify-content:flex-end">
+<button class="btn" id="cancelValidate" type="button" style="background:#fff;color:#0f172a;border:1px solid #e2e8f0">Cancelar</button>
+<button class="btn btn-green" id="confirmValidate" type="button">Extrair valores →</button>
+</div></div>
+<div id="stepExtract" class="step">
+<h3>2 · Extraindo os holerites</h3>
+<p class="muted">Lendo o texto de cada PDF e buscando as rubricas 04.153, 08.358 e 70.012 por competência. Não feche a página.</p>
+<div class="progress"><div id="modalBar"></div></div>
+<div id="modalProgressText" class="muted">Preparando...</div>
+</div>
+<div id="stepResult" class="step">
+<h3>3 · Resultado da extração</h3>
+<p class="muted">Confira os valores extraídos de verdade do holerite. Só vai para a fila o que foi lido — nada é inventado.</p>
+<div id="resultList" style="margin:16px 0"></div>
+<div style="display:flex;gap:10px;justify-content:flex-end">
+<button class="btn" id="backValidate" type="button" style="background:#fff;color:#0f172a;border:1px solid #e2e8f0">Voltar</button>
+<button class="btn btn-green" id="sendQueue" type="button">Enviar para a fila</button>
+</div></div>
+</div></div>
+<script>
+var $=function(id){return document.getElementById(id)};
+var fmtBR=function(n){return Number(n||0).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})};
+var arquivosPendentes=[],mapaClientes={},extracoesPendentes={},ignoradosPendentes=[];
+
+function parseBRL(s){return parseFloat(s.replace(/\\./g,"").replace(",","."))}
+function showStep(id){["stepValidate","stepExtract","stepResult"].forEach(function(s){$(s).classList.remove("on")});$(id).classList.add("on")}
+
+function setupButtons(){
+  var pb=$("pickBtn"),zb=$("pickZipBtn"),fb=$("pickFolderBtn"),cb=$("clearBtn"),db=$("driveBtn"),cv=$("cancelValidate"),cf=$("confirmValidate"),sq=$("sendQueue"),bv=$("backValidate");
+  if(pb)pb.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();$("fileInput").click()});
+  if(zb)zb.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();$("zipInput").click()});
+  if(fb)fb.addEventListener("click",function(e){e.preventDefault();e.stopPropagation();$("folderInput").click()});
+  if(cb)cb.addEventListener("click",async function(){if(confirm("Limpar toda a fila?")){await fetch("/api/clear",{method:"POST"});loadJobs()}});
+  if(db)db.addEventListener("click",handleDrive);
+  if(cv)cv.addEventListener("click",function(){$("validateModal").classList.remove("active")});
+  if(cf)cf.addEventListener("click",runExtraction);
+  if(sq)sq.addEventListener("click",enviarFila);
+  if(bv)bv.addEventListener("click",function(){showStep("stepValidate")});
+  var fi=$("fileInput"),zi=$("zipInput"),fo=$("folderInput");
+  if(fi)fi.addEventListener("change",function(){coletarArquivos(Array.from(fi.files));fi.value=""});
+  if(zi)zi.addEventListener("change",function(){coletarArquivos(Array.from(zi.files));zi.value=""});
+  if(fo)fo.addEventListener("change",function(){coletarArquivos(Array.from(fo.files));fo.value=""});
+  var dr=$("drop");
+  if(dr){
+    dr.addEventListener("dragover",function(e){e.preventDefault();dr.style.borderColor="#10b981"});
+    dr.addEventListener("dragleave",function(){dr.style.borderColor="#cbd5e1"});
+    dr.addEventListener("drop",function(e){e.preventDefault();dr.style.borderColor="#cbd5e1";coletarDrop(e.dataTransfer)});
+  }
+}
+
+// ---------- coleta: arquivo, ZIP (recursivo), RAR, pasta ----------
+async function coletarArquivos(files){
+  if(!files||files.length===0)return;
+  $("success").innerHTML="Coletando arquivos...";
+  var pdfs=[],ign=[];
+  for(var i=0;i<files.length;i++){await coletarUm(files[i],files[i].webkitRelativePath||files[i].name,pdfs,ign,0)}
+  $("success").innerHTML="";
+  if(pdfs.length===0){
+    var msg="Nenhum PDF de holerite encontrado.";
+    if(ign.length)msg+=" Ignorados: "+ign.map(function(x){return x.name+" ("+x.reason+")"}).join(", ");
+    $("success").innerHTML="<span style=color:#ef4444>"+msg+"</span>";
+    return;
+  }
+  abrirValidacao(pdfs,ign);
+}
+async function coletarUm(file,path,pdfs,ign,depth){
+  var name=(file.name||path||"").toLowerCase();
+  if(name.endsWith(".pdf")){pdfs.push({file:file,path:path});return}
+  if(name.endsWith(".zip")){
+    if(depth>=5){ign.push({name:path,reason:"ZIP muito aninhado"});return}
+    try{
+      var zip=await JSZip.loadAsync(file);
+      var entries=Object.keys(zip.files);
+      for(var i=0;i<entries.length;i++){
+        var e=zip.files[entries[i]];
+        if(e.dir)continue;
+        var blob=await e.async("blob");
+        var f=new File([blob],entries[i].split("/").pop(),{type:"application/pdf"});
+        f._fullPath=entries[i];
+        await coletarUm(f,entries[i],pdfs,ign,depth+1);
+      }
+    }catch(err){ign.push({name:path,reason:"ZIP corrompido ou com senha"})}
+    return;
+  }
+  if(name.endsWith(".rar")){
+    var ok=await tentarRar(file,path,pdfs,ign,depth);
+    if(!ok)ign.push({name:path,reason:"RAR não abriu no navegador — extraia no PC e arraste a pasta"});
+    return;
+  }
+  ign.push({name:path,reason:"não é PDF/ZIP/RAR"});
+}
+var _unrarTried=false,_unrarOk=false;
+async function tentarRar(file,path,pdfs,ign,depth){
+  try{
+    if(!_unrarTried){
+      _unrarTried=true;
+      await new Promise(function(res,rej){var s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/node-unrar-js@2.0.2/dist/js/unrar.js";s.onload=res;s.onerror=rej;document.head.appendChild(s)});
+      _unrarOk=typeof window.Unrar!=="undefined";
+    }
+    if(!_unrarOk)return false;
+    var buf=new Uint8Array(await file.arrayBuffer());
+    var ex=window.Unrar.createExtractorFromData({data:buf});
+    var list=ex.getFileList();
+    var names=list.fileHeaders.map(function(h){return h.name});
+    for(var i=0;i<names.length;i++){
+      var r=ex.extract(names[i]);
+      if(r&&r.fileData){
+        var f=new File([r.fileData],names[i].split("/").pop(),{type:"application/pdf"});
+        await coletarUm(f,names[i],pdfs,ign,depth+1);
+      }
+    }
+    return true;
+  }catch(e){return false}
+}
+async function coletarDrop(dt){
+  _dropFiles=[];
+  var items=dt.items?Array.from(dt.items):[];
+  var pend=items.map(function(it){
+    var en=it.webkitGetAsEntry?it.webkitGetAsEntry():null;
+    if(en)return lerEntry(en,"");
+    var f=it.getAsFile?it.getAsFile():null;
+    if(f)_dropFiles.push(f);
+    return Promise.resolve();
+  });
+  await Promise.all(pend);
+  var files=_dropFiles;
+  if(files.length===0&&dt.files)files=Array.from(dt.files);
+  coletarArquivos(files);
+}
+function lerEntry(entry,base){
+  return new Promise(function(resolve){
+    if(entry.isFile){
+      entry.file(function(f){f._fullPath=base+entry.name;resolve(f)},function(){resolve(null)});
+    }else if(entry.isDirectory){
+      var reader=entry.createReader();
+      reader.readEntries(function(entries){
+        Promise.all(entries.map(function(e){return lerEntry(e,base+entry.name+"/")})).then(function(fs){
+          fs.forEach(function(f){if(f)_dropFiles.push(f)});
+          resolve(null);
+        });
+      },function(){resolve(null)});
+    }else resolve(null);
+  });
+}
+var _dropFiles=[];
+
+// ---------- validação de cliente ----------
+async function abrirValidacao(pdfs,ign){
+  arquivosPendentes=pdfs;mapaClientes={};extracoesPendentes={};ignoradosPendentes=ign||[];
+  var clienteGlobal=$("clienteGlobal").value.trim();
+  var html="";
+  pdfs.forEach(function(p,i){
+    var s="";
+    var parts=(p.path||p.file.name).split("/").filter(function(x){return x});
+    if(parts.length>1)s=parts[0];
+    if(!s||/\\.pdf$/i.test(s)||/\\.zip$/i.test(s))s="";
+    if(!s){
+      var n=p.file.name.toLowerCase();
+      if(n.indexOf("celso")>=0)s="Dr. Celso";
+      else if(n.indexOf("ricardo")>=0)s="Dr. Ricardo";
+      else if(n.indexOf("laiza")>=0)s="Laiza";
+      else{
+        var b=p.file.name.replace(/\\.[^.]+$/," ").replace(/[0-9._-]+/g," ").trim();
+        var w=b.split(/\\s+/).filter(function(x){return x.length>2&&isNaN(x)});
+        s=w.slice(0,2).join(" ")||"";
+      }
+    }
+    if(clienteGlobal)s=clienteGlobal;
+    mapaClientes[p.file.name+"|"+i]=s;
+    html+="<div class=vrow><div style=flex:1;font-size:12px><b>"+p.file.name+"</b><br><span class=muted>"+(p.path||"")+" · "+Math.round(p.file.size/1024)+" KB</span></div><input class=input style=flex:1 id=cli_"+i+" value=\\""+s.replace(/"/g,"")+"\\" placeholder=Cliente></div>";
+  });
+  $("validateList").innerHTML=html;
+  pdfs.forEach(function(p,i){var el=$("cli_"+i);if(el)el.addEventListener("input",function(){mapaClientes[p.file.name+"|"+i]=el.value})});
+  $("validateIgnored").innerHTML=ignoradosPendentes.length?("<div class=muted>Ignorados ("+ignoradosPendentes.length+"): "+ignoradosPendentes.slice(0,8).map(function(x){return x.name+" — "+x.reason}).join(" · ")+(ignoradosPendentes.length>8?" · ...":"")+"</div>"):"";
+  showStep("stepValidate");
+  $("validateModal").classList.add("active");
+}
+
+// ---------- extração real do holerite ----------
+async function textoPdf(file){
+  var buf=await file.arrayBuffer();
+  var doc=await pdfjsLib.getDocument({data:new Uint8Array(buf)}).promise;
+  var paginas=[];
+  for(var p=1;p<=doc.numPages;p++){
+    var page=await doc.getPage(p);
+    var tc=await page.getTextContent();
+    var rows={};
+    tc.items.forEach(function(it){
+      var y=Math.round(it.transform[5]);
+      if(!rows[y])rows[y]=[];
+      rows[y].push({x:it.transform[4],s:it.str});
+    });
+    var ys=Object.keys(rows).map(Number).sort(function(a,b){return b-a});
+    var linhas=ys.map(function(y){return rows[y].sort(function(a,b){return a.x-b.x}).map(function(o){return o.s}).join(" ").replace(/\\s+/g," ").trim()}).filter(Boolean);
+    paginas.push(linhas.join("\\n"));
+  }
+  return paginas.join("\\n");
+}
+function rubrica(seg,code){
+  var esc=code.replace(".","\\.");
+  var re=new RegExp("^"+esc+"\\b.*?(\\d{1,3}(?:\\.\\d{3})*,\\d{2})\\s*[+-]\\s*$","gm");
+  var tot=0,m;
+  while((m=re.exec(seg)))tot+=parseBRL(m[1]);
+  return tot;
+}
+function parseHolerite(text){
+  var re=/FOLHA NORMAL\\s*-\\s*(\\d{2})\\/(\\d{4})/g;
+  var starts=[],m;
+  while((m=re.exec(text)))starts.push({idx:m.index,comp:m[1]+"/"+m[2]});
+  if(!starts.length)return{meses:[],found:false};
+  var meses=starts.map(function(s,i){
+    var seg=text.slice(s.idx,i+1<starts.length?starts[i+1].idx:undefined);
+    return{competencia:s.comp,gat:rubrica(seg,"04.153"),gatAj:rubrica(seg,"08.358"),ajudaCusto:rubrica(seg,"12.080"),irrf:rubrica(seg,"70.012")+rubrica(seg,"70.013")};
+  });
+  return{meses:meses,found:meses.some(function(x){return x.gat>0})};
+}
+async function runExtraction(){
+  for(var k in mapaClientes){var c=mapaClientes[k];if(!c||c.trim()===""||c==="NAO IDENTIFICADO"){alert("Cliente vazio para um dos arquivos.");return}}
+  showStep("stepExtract");
+  var total=arquivosPendentes.length;
+  for(var i=0;i<total;i++){
+    var p=arquivosPendentes[i];
+    var pct=Math.round(i/total*100);
+    $("modalBar").style.width=pct+"%";
+    $("modalProgressText").innerHTML="Extraindo "+(i+1)+" de "+total+": <b>"+p.file.name+"</b>";
+    try{
+      var texto=await textoPdf(p.file);
+      var r=parseHolerite(texto);
+      var tGat=r.meses.reduce(function(s,x){return s+x.gat},0);
+      var tIr=r.meses.reduce(function(s,x){return s+x.irrf},0);
+      var tAj=r.meses.reduce(function(s,x){return s+x.gatAj},0);
+      extracoesPendentes[p.file.name+"|"+i]={meses:r.meses,found:r.found,totalGat:tGat,totalIr:tIr,totalGatAj:tAj,texto:(""+texto).slice(0,400)};
+    }catch(e){
+      extracoesPendentes[p.file.name+"|"+i]={meses:[],found:false,totalGat:0,totalIr:0,totalGatAj:0,erro:String(e&&e.message||e)};
+    }
+  }
+  $("modalBar").style.width="100%";
+  $("modalProgressText").innerHTML="Extração concluída.";
+  mostrarResultado();
+}
+function mostrarResultado(){
+  var html="";
+  arquivosPendentes.forEach(function(p,i){
+    var ex=extracoesPendentes[p.file.name+"|"+i]||{meses:[],found:false};
+    var comp=ex.meses.map(function(x){return x.competencia}).join(", ");
+    if(ex.found){
+      html+="<div class=vrow><div style=flex:1;font-size:12px><b>"+p.file.name+"</b> <span class='pill pill-ok'>HOLERITE</span><br><span class=muted>"+ex.meses.length+" competências: "+comp+"</span></div><div style=text-align:right;font-size:12px>GAT <b>R$ "+fmtBR(ex.totalGat)+"</b><br>IRRF R$ "+fmtBR(ex.totalIr)+" · GAT-AJ R$ "+fmtBR(ex.totalGatAj)+"</div></div>";
+    }else{
+      html+="<div class=vrow><div style=flex:1;font-size:12px><b>"+p.file.name+"</b> <span class='pill pill-warn'>SEM RUBRICA GAT</span><br><span class=muted>"+(ex.erro?("Erro: "+ex.erro):"Não achei a rubrica 04.153 — confira se é holerite da Fazenda SP.")+"</span></div><div style=text-align:right;font-size:12px\\">Não vai para a fila</div></div>";
+    }
+  });
+  $("resultList").innerHTML=html;
+  showStep("stepResult");
+}
+async function enviarFila(){
+  var btn=$("sendQueue");btn.disabled=true;btn.innerHTML="Enviando...";
+  var form=new FormData();
+  var mapa={};
+  var extArr=[];
+  var enviados=0;
+  arquivosPendentes.forEach(function(p,i){
+    var ex=extracoesPendentes[p.file.name+"|"+i];
+    if(ex&&ex.found){
+      form.append("files",p.file);
+      mapa[p.file.name]=mapaClientes[p.file.name+"|"+i];
+      extArr.push({meses:ex.meses,totalGat:ex.totalGat,totalIr:ex.totalIr,totalGatAj:ex.totalGatAj});
+      enviados++;
+    }
+  });
+  if(enviados===0){alert("Nenhum holerite válido para enviar.");btn.disabled=false;btn.innerHTML="Enviar para a fila";return}
+  form.append("clientesMap",JSON.stringify(mapa));
+  form.append("clienteGlobal",$("clienteGlobal").value.trim());
+  form.append("extracoes",JSON.stringify(extArr));
+  $("success").innerHTML="Enviando "+enviados+" arquivo(s) para a fila...";
+  try{
+    var resp=await fetch("/api/upload",{method:"POST",body:form});
+    var data=await resp.json();
+    if(!resp.ok){$("success").innerHTML="Erro: "+(data.error||"Falha");$("validateModal").classList.remove("active");btn.disabled=false;btn.innerHTML="Enviar para a fila";return}
+    $("validateModal").classList.remove("active");
+    $("success").innerHTML="OK: "+data.jobs.length+" arquivo(s) na fila, com valores extraídos do holerite.";
+    arquivosPendentes=[];mapaClientes={};extracoesPendentes={};ignoradosPendentes=[];
+    loadJobs();
+    setTimeout(function(){$("success").innerHTML=""},6000);
+  }catch(e){$("success").innerHTML="Erro: "+e.message}
+  btn.disabled=false;btn.innerHTML="Enviar para a fila";
+}
+
+// ---------- Drive: arquivo e pasta ----------
+async function handleDrive(){
+  var url=$("driveUrl").value.trim(),cliente=$("clienteGlobal").value.trim(),r=$("driveResult");
+  if(!url){r.innerHTML="<span style=color:#ef4444>Cole um link</span>";return}
+  if(!cliente){r.innerHTML="<span style=color:#ef4444>Digite o cliente primeiro</span>";return}
+  r.innerHTML="<span style=color:#3b82f6>Baixando do Drive...</span>";
+  $("driveBtn").disabled=true;
+  try{
+    var files=[];
+    if(url.indexOf("/folders/")>=0){
+      var m=url.match(/\\/folders\\/([a-zA-Z0-9-_]+)/);
+      if(!m)throw new Error("ID da pasta não encontrado no link.");
+      r.innerHTML="<span style=color:#3b82f6>Listando arquivos da pasta...</span>";
+      var lr=await fetch("/api/drive-folder?id="+m[1]);
+      var ld=await lr.json();
+      if(!lr.ok)throw new Error(ld.error||"Não consegui listar a pasta.");
+      if(!ld.files||ld.files.length===0)throw new Error("A pasta está vazia ou não consegui listar os arquivos.");
+      r.innerHTML="<span style=color:#3b82f6>Baixando "+ld.files.length+" arquivo(s) da pasta...</span>";
+      for(var i=0;i<ld.files.length;i++){
+        r.innerHTML="<span style=color:#3b82f6>Baixando "+(i+1)+" de "+ld.files.length+": "+ld.files[i].name+"...</span>";
+        var blob=await baixarDriveFile(ld.files[i].id);
+        files.push(new File([blob],ld.files[i].name||("drive_"+ld.files[i].id+".pdf"),{type:"application/pdf"}));
+      }
+    }else{
+      var id=null,mm;
+      if((mm=url.match(/\\/file\\/d\\/([a-zA-Z0-9-_]+)/)))id=mm[1];
+      else if((mm=url.match(/[?&]id=([a-zA-Z0-9-_]+)/)))id=mm[1];
+      if(url.indexOf("1drv.ms")>=0||url.indexOf("onedrive")>=0){
+        var orr=await fetch("/api/drive-file?url="+encodeURIComponent(url));
+        if(!orr.ok){var od=await orr.json().catch(function(){return{}});throw new Error((od&&od.error)||"OneDrive respondeu "+orr.status)}
+        var ob=await orr.blob();
+        var oname="onedrive_arquivo.pdf";
+        var cd=orr.headers.get("Content-Disposition")||"";
+        var fm=cd.match(/filename[^;=\\n]*=["']?([^"';\\n]*)["']?/);
+        if(fm)oname=fm[1];
+        files.push(new File([ob],oname,{type:"application/pdf"}));
+      }else{
+        if(!id)throw new Error("ID não encontrado. Verifique o link.");
+        var b=await baixarDriveFile(id);
+        var fname="gdrive_"+id+".pdf";
+        files.push(new File([b],fname,{type:"application/pdf"}));
+      }
+    }
+    r.innerHTML="<span style=color:#10b981>"+files.length+" arquivo(s) baixado(s). Coletando...</span>";
+    $("driveUrl").value="";
+    $("driveBtn").disabled=false;
+    await coletarArquivos(files);
+  }catch(e){
+    r.innerHTML="<span style=color:#ef4444>"+e.message+"</span>";
+    $("driveBtn").disabled=false;
+  }
+}
+async function baixarDriveFile(id){
+  var resp=await fetch("/api/drive-file?id="+id);
+  if(!resp.ok){
+    var d=await resp.json().catch(function(){return{}});
+    throw new Error((d&&d.error)||("Drive respondeu "+resp.status));
+  }
+  return await resp.blob();
+}
+
+// ---------- fila ----------
+async function loadJobs(){
+  try{
+    var resp=await fetch("/api/jobs");var jobs=await resp.json();
+    if(!jobs||jobs.length==0){$("jobsBody").innerHTML="<tr><td colspan=9 style=text-align:center;color:#94a3b8;padding:32px>Nenhum job — envie holerites acima</td></tr>";$("totaisPorCliente").innerHTML="";return}
+    var pc={};
+    jobs.forEach(function(j){if(!pc[j.cliente])pc[j.cliente]={gat:0,ir:0,aj:0,qtd:0,meses:0};pc[j.cliente].gat+=j.totalGat||0;pc[j.cliente].ir+=j.totalIr||0;pc[j.cliente].aj+=j.totalGatAj||0;pc[j.cliente].qtd++;pc[j.cliente].meses+=(j.meses?j.meses.length:0)});
+    var th="";
+    Object.keys(pc).forEach(function(c){var d=pc[c];th+="<div class=total-card cliente><span>"+c+" ("+d.qtd+" arq · "+d.meses+" meses)</span><b>R$ "+fmtBR(d.gat+d.aj)+"</b><div class=muted>GAT R$ "+fmtBR(d.gat)+" · GAT-AJ R$ "+fmtBR(d.aj)+" · IRRF R$ "+fmtBR(d.ir)+"</div><button class=btn-gold style=margin-top:10px;font-size:11px data-c="+encodeURIComponent(c)+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></div>"});
+    $("totaisPorCliente").innerHTML=th;
+    $("jobsBody").innerHTML=jobs.map(function(j){
+      var pill=j.status==="CONCLUIDO"?"<span class='pill pill-ok'>CONCLUÍDO</span>":"<span class='pill pill-err'>ERRO</span>";
+      return "<tr><td><b>"+(j.cliente||"-")+"</b></td><td>"+j.filename+"</td><td>"+(j.meses?j.meses.length:0)+"</td><td>"+pill+"</td><td>R$ "+fmtBR(j.totalGat||0)+"</td><td>R$ "+fmtBR(j.totalIr||0)+"</td><td>R$ "+fmtBR(j.totalGatAj||0)+"</td><td><b>R$ "+fmtBR((j.totalGat||0)+(j.totalGatAj||0))+"</b></td><td><button class=btn style=font-size:10px;padding:5px data-c="+encodeURIComponent(j.cliente||"")+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></td></tr>"}).join("");
+  }catch(e){console.error(e)}
+}
+function gerarPeticao(c){window.open("/api/peticao?cliente="+encodeURIComponent(c),"_blank")}
+window.gerarPeticao=gerarPeticao;
+setupButtons();
+if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",setupButtons)}
+else{setupButtons()}
+document.addEventListener("DOMContentLoaded",function(){setupButtons()});
+setTimeout(setupButtons,100);
+setTimeout(setupButtons,1000);
+loadJobs();
+setInterval(loadJobs,10000);
+</script>
+</body></html>
+`;
+
+// ---------- servidor ----------
+function json(obj, status) {
+  return new Response(JSON.stringify(obj), { status: status || 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+}
+function userEmail(req) { return req.headers.get("x-pf-email") || ""; }
+function kvJobs(kv, email) { return kv.list({ prefix: "jobs:" + email + ":" }); }
+
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
+
+async function driveDownload(id) {
+  const base = "https://drive.google.com/uc?export=download&id=" + id;
+  let r = await fetch(base, { headers: { "User-Agent": UA }, redirect: "follow" });
+  let ct = (r.headers.get("Content-Type") || "");
+  if (ct.includes("text/html")) {
+    const h = await r.text();
+    if (h.includes("accounts.google.com") || h.includes("Sign in") || h.includes("identifierId")) {
+      return { err: "not_public" };
+    }
+    const cm = h.match(/confirm=([A-Za-z0-9_\-]+)/);
+    const um = h.match(/uuid=([A-Za-z0-9\-]+)/);
+    if (cm) {
+      const u2 = base + "&confirm=" + cm[1] + (um ? "&uuid=" + um[1] : "");
+      r = await fetch(u2, { headers: { "User-Agent": UA }, redirect: "follow" });
+      ct = (r.headers.get("Content-Type") || "");
+      if (ct.includes("text/html")) {
+        r = await fetch("https://drive.usercontent.google.com/download?id=" + id + "&export=download&confirm=t", { headers: { "User-Agent": UA }, redirect: "follow" });
+        ct = (r.headers.get("Content-Type") || "");
+        if (ct.includes("text/html")) return { err: "confirm" };
+      }
+    } else {
+      r = await fetch("https://drive.usercontent.google.com/download?id=" + id + "&export=download", { headers: { "User-Agent": UA }, redirect: "follow" });
+      ct = (r.headers.get("Content-Type") || "");
+      if (ct.includes("text/html")) return { err: "confirm" };
+    }
+  }
+  if (!r.ok) return { err: "http_" + r.status };
+  return { resp: r };
+}
+
+const src_default = {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const kv = env.PRECATORIO_ACCESS;
+    const email = userEmail(request);
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,POST,OPTIONS", "Access-Control-Allow-Headers": "Content-Type" } });
+    }
+
+    // ---- /api/drive-file: baixa um arquivo do Drive/OneDrive e devolve os bytes ----
+    if (url.pathname === "/api/drive-file" && request.method === "GET") {
+      try {
+        const id = url.searchParams.get("id") || "";
+        const direct = url.searchParams.get("url") || "";
+        if (direct) {
+          let u = direct;
+          if (u.includes("1drv.ms") || u.includes("onedrive.live.com")) u = u + (u.includes("?") ? "&" : "?") + "download=1";
+          const rr = await fetch(u, { headers: { "User-Agent": UA }, redirect: "follow" });
+          if (!rr.ok) return json({ ok: false, error: "OneDrive respondeu " + rr.status }, 502);
+          const ct2 = rr.headers.get("Content-Type") || "application/octet-stream";
+          if (ct2.includes("text/html")) return json({ ok: false, error: "O link não levou a um arquivo para baixar. Verifique o compartilhamento." }, 502);
+          return new Response(rr.body, { headers: { "Content-Type": ct2, "Content-Disposition": rr.headers.get("Content-Disposition") || "", "Cache-Control": "no-store" } });
+        }
+        if (!id) return json({ ok: false, error: "ID do arquivo não informado." }, 400);
+        const d = await driveDownload(id);
+        if (d.err === "not_public") return json({ ok: false, error: "Esse arquivo NÃO está público. No Drive: botão direito no arquivo > Compartilhar > 'Qualquer pessoa com o link' > Leitor. Depois tente de novo." }, 403);
+        if (d.err === "confirm") return json({ ok: false, error: "O Google pediu confirmação de download e não liberou. Baixe o arquivo manualmente no Drive e arraste aqui." }, 502);
+        if (d.err) return json({ ok: false, error: "Drive respondeu erro (" + d.err + "). Verifique se o arquivo está público." }, 502);
+        const ct = d.resp.headers.get("Content-Type") || "application/octet-stream";
+        const cd = d.resp.headers.get("Content-Disposition") || "";
+        return new Response(d.resp.body, { headers: { "Content-Type": ct, "Content-Disposition": cd, "Cache-Control": "no-store" } });
+      } catch (e) { return json({ ok: false, error: e.message }, 500); }
+    }
+
+    // ---- /api/drive-folder: lista os arquivos de uma pasta pública do Drive ----
+    if (url.pathname === "/api/drive-folder" && request.method === "GET") {
+      try {
+        const id = url.searchParams.get("id") || "";
+        if (!id) return json({ ok: false, error: "ID da pasta não informado." }, 400);
+        const page = await fetch("https://drive.google.com/embeddedfolderview?id=" + id + "#list", { headers: { "User-Agent": UA }, redirect: "follow" });
+        const html = await page.text();
+        if (html.includes("accounts.google.com") || html.includes("identifierId")) {
+          return json({ ok: false, error: "Essa pasta NÃO está pública. No Drive: botão direito na pasta > Compartilhar > 'Qualquer pessoa com o link' > Leitor." }, 403);
+        }
+        const seen = {};
+        const files = [];
+        const re = /\/file\/d\/([a-zA-Z0-9-_]+)/g;
+        let m;
+        while ((m = re.exec(html))) {
+          const fid = m[1];
+          if (seen[fid]) continue;
+          seen[fid] = true;
+          let name = "";
+          const nm = html.match(new RegExp('"([^"]{1,120})"\\s*,\\s*"' + fid.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + '"'));
+          if (nm) name = nm[1];
+          files.push({ id: fid, name: name || ("arquivo_" + fid.slice(0, 8) + ".pdf") });
+        }
+        if (files.length === 0) return json({ ok: false, error: "Não consegui listar os arquivos da pasta. Confira se ela está pública ('Qualquer pessoa com o link')." }, 502);
+        return json({ ok: true, files });
+      } catch (e) { return json({ ok: false, error: e.message }, 500); }
+    }
+
+    // ---- /api/clear ----
+    if (url.pathname === "/api/clear" && request.method === "POST") {
+      const list = await kvJobs(kv, email);
+      for (const k of list.keys) await kv.delete(k.name);
+      return json({ ok: true });
+    }
+
+    // ---- /api/validate: detecta o cliente pelo caminho/nome ----
+    if (url.pathname === "/api/validate" && request.method === "POST") {
+      try {
+        const form = await request.formData();
+        const files = form.getAll("files");
+        const out = [];
+        for (const f of files) {
+          if (!(f instanceof File)) continue;
+          const p = f.webkitRelativePath || f.name;
+          const parts = p.split("/").filter((x) => x);
+          let c = parts.length > 1 ? parts[0] : "";
+          if (!c || c.toLowerCase().includes(".pdf") || c.toLowerCase().includes(".zip")) c = "";
+          if (!c) {
+            const n = f.name.toLowerCase();
+            if (n.includes("celso")) c = "Dr. Celso";
+            else if (n.includes("ricardo")) c = "Dr. Ricardo";
+            else if (n.includes("laiza")) c = "Laiza";
+            else {
+              const b = f.name.replace(/\.[^.]+$/, " ").replace(/[0-9._-]+/g, " ").trim();
+              const w = b.split(/\s+/).filter((x) => x.length > 2 && isNaN(x));
+              c = w.slice(0, 2).join(" ") || "";
+            }
+          }
+          out.push({ filename: f.name, path: p, clienteDetectado: c || "NAO IDENTIFICADO", size: f.size });
+        }
+        return json({ ok: true, arquivos: out });
+      } catch (e) { return json({ ok: false, error: e.message }, 500); }
+    }
+
+    // ---- /api/upload: grava jobs no KV com os valores EXTRAÍDOS (nunca inventados) ----
+    if (url.pathname === "/api/upload" && request.method === "POST") {
+      try {
+        const form = await request.formData();
+        const files = form.getAll("files");
+        let clientesMap = {};
+        try { if (form.get("clientesMap")) clientesMap = JSON.parse(form.get("clientesMap")); } catch (_) {}
+        const clienteGlobal = (form.get("clienteGlobal") || "").trim();
+        let extracoes = null;
+        try { if (form.get("extracoes")) extracoes = JSON.parse(form.get("extracoes")); } catch (_) {}
+        const jobs = [];
+        for (let idx = 0; idx < files.length; idx++) {
+          const f = files[idx];
+          if (!(f instanceof File)) continue;
+          let cliente = clientesMap[f.name] || clienteGlobal;
+          if (!cliente || cliente === "NAO IDENTIFICADO" || cliente === "Cliente" || cliente === "") {
+            const n = f.name.toLowerCase();
+            if (n.includes("celso")) cliente = "Dr. Celso";
+            else if (n.includes("ricardo")) cliente = "Dr. Ricardo";
+            else if (n.includes("laiza")) cliente = "Laiza";
+          }
+          if (!cliente || cliente === "Cliente" || cliente === "NAO IDENTIFICADO") {
+            return json({ ok: false, error: "Cliente nao identificado para " + f.name }, 400);
+          }
+          let ext = null;
+          if (Array.isArray(extracoes)) ext = extracoes[idx] || null;
+          else if (extracoes && typeof extracoes === "object") ext = extracoes[f.name] || null;
+          const id = crypto.randomUUID();
+          const job = {
+            id, filename: f.name, size: f.size, cliente,
+            status: (ext && ext.meses && ext.meses.length > 0) ? "CONCLUIDO" : "ERRO",
+            origem: "UPLOAD", createdAt: new Date().toISOString(),
+            meses: (ext && ext.meses) || [],
+            totalGat: (ext && ext.totalGat) || 0,
+            totalIr: (ext && ext.totalIr) || 0,
+            totalGatAj: (ext && ext.totalGatAj) || 0,
+          };
+          await kv.put("jobs:" + email + ":" + id, JSON.stringify(job));
+          jobs.push(job);
+        }
+        return json({ ok: true, jobs });
+      } catch (e) { return json({ ok: false, error: e.message }, 500); }
+    }
+
+    // ---- /api/jobs: lista os jobs do usuário no KV ----
+    if (url.pathname === "/api/jobs" && request.method === "GET") {
+      const list = await kvJobs(kv, email);
+      const jobs = [];
+      for (const k of list.keys) {
+        const raw = await kv.get(k.name);
+        if (raw) { try { jobs.push(JSON.parse(raw)); } catch (_) {} }
+      }
+      jobs.sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+      return json(jobs.slice(0, 200));
+    }
+
+    // ---- /api/peticao: tabela por competência, rótulos corrigidos ----
+    if (url.pathname === "/api/peticao" && request.method === "GET") {
+      const cliente = url.searchParams.get("cliente") || "";
+      const list = await kvJobs(kv, email);
+      const jobs = [];
+      for (const k of list.keys) {
+        const raw = await kv.get(k.name);
+        if (raw) { try { const j = JSON.parse(raw); if (j.status === "CONCLUIDO" && (!cliente || j.cliente === cliente)) jobs.push(j); } catch (_) {} }
+      }
+      const cn = cliente || ((jobs[0] && jobs[0].cliente) || "AUTOR");
+      const fmt = (n) => Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const mesesMap = {};
+      jobs.forEach((j) => {
+        (j.meses || []).forEach((mm) => {
+          const key = mm.competencia;
+          if (!mesesMap[key]) mesesMap[key] = { competencia: key, gat: 0, gatAj: 0, irrf: 0 };
+          mesesMap[key].gat += mm.gat || 0;
+          mesesMap[key].gatAj += mm.gatAj || 0;
+          mesesMap[key].irrf += mm.irrf || 0;
+        });
+      });
+      const chaves = Object.keys(mesesMap).sort((a, b) => {
+        const pa = a.split("/"); const pb = b.split("/");
+        return (pa[1] + pa[0]).localeCompare(pb[1] + pb[0]);
+      });
+      let tG = 0, tA = 0, tI = 0;
+      const linhas = chaves.map((k) => {
+        const d = mesesMap[k]; tG += d.gat; tA += d.gatAj; tI += d.irrf;
+        return "<tr><td>" + d.competencia + '</td><td style="text-align:right">R$ ' + fmt(d.gat) + '</td><td style="text-align:right">R$ ' + fmt(d.gatAj) + '</td><td style="text-align:right">R$ ' + fmt(d.irrf) + '</td><td style="text-align:right"><b>R$ ' + fmt(d.gat + d.gatAj) + "</b></td></tr>";
+      }).join("");
+      const total = tG + tA;
+      const p = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Peticao - " + cn + "</title><style>body{font-family:Times,serif;margin:40px;line-height:1.7;font-size:13px}h1{text-align:center;font-size:16px;text-transform:uppercase}h2{text-align:center;font-size:14px;text-transform:uppercase}table{width:100%;border-collapse:collapse;margin:20px 0;font-size:11px}th,td{border:1px solid #000;padding:6px 8px}th{background:#f0f0f0;text-align:center}.right{text-align:right}.total-row{background:#e8e8e8;font-weight:bold}p{text-align:justify}.nota{font-size:11px;color:#444}</style></head><body><h1>Excelentissimo Senhor Doutor Juiz de Direito da Vara da Fazenda Publica - Sao Paulo/SP</h1><p><b>" + cn.toUpperCase() + "</b>, policial civil, por seu advogado, vem propor</p><h2>Acao de Cobranca - GAT 04.153 + IRRF 70.012</h2><p>Pretensão de inclusão da Gratificação por Acúmulo de Titularidade (GAT), rubrica 04.153, na base de cálculo do 13º salário, terço constitucional de férias e licença-prêmio indenizada.</p><table><thead><tr><th>Competência</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>IRRF 70.012</th><th>Total GAT</th></tr></thead><tbody>" + linhas + '<tr class="total-row"><td>TOTAL</td><td class="right">R$ ' + fmt(tG) + '</td><td class="right">R$ ' + fmt(tA) + '</td><td class="right">R$ ' + fmt(tI) + '</td><td class="right">R$ ' + fmt(total) + "</td></tr></tbody></table><p>Da-se a causa o valor de R$ " + fmt(total) + '.</p><p class="nota">Valores extraídos diretamente dos Demonstrativos de Pagamento (holerites) da Fazenda SP anexados. A rubrica 12.080 (ajuda-custo alimentação de plantão) não é IRRF e não entra nesta apuração. Confira os valores antes de protocolar.</p><p style="text-align:right;margin-top:50px">Sao Paulo, ' + (new Date()).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) + "<br><br>_________________________<br>Advogado(a)<br>OAB/SP</p></body></html>";
+      return new Response(p, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+    }
+
+    // ---- página principal ----
+    if (url.pathname === "/" || url.pathname === "/index.html") {
+      return new Response(HTML, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store, no-cache, must-revalidate" } });
+    }
+    return new Response("Not found", { status: 404 });
+  },
+  async queue(batch, env, ctx) { return; },
+};
+export { src_default as default };
