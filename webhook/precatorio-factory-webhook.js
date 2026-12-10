@@ -23,6 +23,20 @@ async function getCustomerEmail(customerId, apiKey) {
   return data.email || null;
 }
 
+// Defesa em profundidade contra webhook falsificado: não confia só no
+// corpo do evento — busca o pagamento de novo no Asaas e só libera se o
+// status for RECEIVED/CONFIRMED e o valor for o preço do plano (97 ou 970).
+async function verifyPayment(paymentId, apiKey) {
+  const res = await fetch(`${ASAAS_API}/payments/${paymentId}`, {
+    headers: { access_token: apiKey, "Content-Type": "application/json" },
+  });
+  if (!res.ok) return null;
+  const d = await res.json();
+  if (d.status !== "RECEIVED" && d.status !== "CONFIRMED") return null;
+  if (d.value !== 97 && d.value !== 970) return null;
+  return d;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -72,6 +86,11 @@ export default {
     const key = `access:${email.toLowerCase()}`;
 
     if (event === "PAYMENT_RECEIVED" || event === "PAYMENT_CONFIRMED") {
+      // Revalida o pagamento direto no Asaas antes de liberar qualquer acesso.
+      const verified = payment.id ? await verifyPayment(payment.id, env.ASAAS_API_KEY) : null;
+      if (!verified) {
+        return json(200, { ok: true, skipped: "payment_not_verified" });
+      }
       await env.PRECATORIO_ACCESS.put(
         key,
         JSON.stringify({
