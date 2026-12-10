@@ -170,10 +170,14 @@ function setupButtons(){
 }
 
 // ---------- coleta: arquivo, ZIP (recursivo), RAR, pasta ----------
-async function coletarArquivos(files){
-  if(!files||files.length===0)return;
+async function coletarArquivos(files, extraIgn){
+  if(!files||files.length===0){
+    var ign0=(extraIgn||[]).slice();
+    if(ign0.length){$("success").innerHTML="<span style=color:#ef4444>Nenhum PDF de holerite encontrado. Ignorados: "+ign0.map(function(x){return x.name+" ("+x.reason+")"}).join(", ")+"</span>";}
+    return;
+  }
   $("success").innerHTML="Coletando arquivos...";
-  var pdfs=[],ign=[];
+  var pdfs=[],ign=(extraIgn||[]).slice();
   for(var i=0;i<files.length;i++){await coletarUm(files[i],files[i].webkitRelativePath||files[i].name,pdfs,ign,0)}
   $("success").innerHTML="";
   if(pdfs.length===0){
@@ -350,9 +354,13 @@ async function runExtraction(){
       var tGat=r.meses.reduce(function(s,x){return s+x.gat},0);
       var tIr=r.meses.reduce(function(s,x){return s+x.irrf},0);
       var tAj=r.meses.reduce(function(s,x){return s+x.gatAj},0);
-      extracoesPendentes[p.file.name+"|"+i]={meses:r.meses,found:r.found,totalGat:tGat,totalIr:tIr,totalGatAj:tAj,texto:(""+texto).slice(0,400)};
+      var errTxt="";
+      if(!r.found&&texto.trim().length<20)errTxt="Não consegui ler nenhum texto deste PDF — parece ser uma imagem escaneada. O sistema só lê PDFs com texto.";
+      extracoesPendentes[p.file.name+"|"+i]={meses:r.meses,found:r.found,totalGat:tGat,totalIr:tIr,totalGatAj:tAj,texto:(""+texto).slice(0,400),erro:errTxt||undefined};
     }catch(e){
-      extracoesPendentes[p.file.name+"|"+i]={meses:[],found:false,totalGat:0,totalIr:0,totalGatAj:0,erro:String(e&&e.message||e)};
+      var msg=String(e&&e.message||e);
+      if(msg.indexOf("Invalid PDF structure")>=0)msg="O arquivo não é um PDF válido (o download pode ter vindo errado do Drive). Baixe manualmente e arraste aqui.";
+      extracoesPendentes[p.file.name+"|"+i]={meses:[],found:false,totalGat:0,totalIr:0,totalGatAj:0,erro:msg};
     }
   }
   $("modalBar").style.width="100%";
@@ -424,11 +432,22 @@ async function handleDrive(){
       if(!lr.ok)throw new Error(ld.error||"Não consegui listar a pasta.");
       if(!ld.files||ld.files.length===0)throw new Error("A pasta está vazia ou não consegui listar os arquivos.");
       r.innerHTML="<span style=color:#3b82f6>Baixando "+ld.files.length+" arquivo(s) da pasta...</span>";
+      var ignDrive=[];
       for(var i=0;i<ld.files.length;i++){
         r.innerHTML="<span style=color:#3b82f6>Baixando "+(i+1)+" de "+ld.files.length+": "+ld.files[i].name+"...</span>";
-        var blob=await baixarDriveFile(ld.files[i].id);
-        files.push(new File([blob],ld.files[i].name||("drive_"+ld.files[i].id+".pdf"),{type:"application/pdf"}));
+        try{
+          var blob=await baixarDriveFile(ld.files[i].id);
+          files.push(new File([blob],ld.files[i].name||("drive_"+ld.files[i].id+".pdf"),{type:"application/pdf"}));
+        }catch(fe){
+          // Um arquivo ruim não pode travar a pasta inteira: ignora e segue com os demais.
+          ignDrive.push({name:ld.files[i].name||("drive_"+ld.files[i].id+".pdf"),reason:fe.message});
+        }
       }
+      r.innerHTML="<span style=color:#10b981>"+files.length+" arquivo(s) baixado(s). Coletando...</span>";
+      $("driveUrl").value="";
+      $("driveBtn").disabled=false;
+      await coletarArquivos(files,ignDrive);
+      return;
     }else{
       var id=null,mm;
       if((mm=url.match(/\\/file\\/d\\/([a-zA-Z0-9-_]+)/)))id=mm[1];
@@ -514,6 +533,9 @@ async function driveDownload(id) {
     if (h.includes("accounts.google.com") || h.includes("Sign in") || h.includes("identifierId")) {
       return { err: "not_public" };
     }
+    if (h.includes("Error 404") || h.includes("404. That’s an error") || h.includes("That’s an error")) {
+      return { err: "not_found" };
+    }
     const cm = h.match(/confirm=([A-Za-z0-9_\-]+)/);
     const um = h.match(/uuid=([A-Za-z0-9\-]+)/);
     if (cm) {
@@ -532,7 +554,12 @@ async function driveDownload(id) {
     }
   }
   if (!r.ok) return { err: "http_" + r.status };
-  return { resp: r };
+  // O Google às vezes devolve página de erro com Content-Type não-HTML:
+  // só aceita bytes que começam com %PDF-, senão o cliente quebra com "Invalid PDF structure".
+  const buf = await r.arrayBuffer();
+  const head = new TextDecoder().decode(buf.slice(0, 5));
+  if (head !== "%PDF-") return { err: "not_pdf" };
+  return { resp: new Response(buf, { headers: { "Content-Type": "application/pdf" } }) };
 }
 
 const src_default = {
@@ -562,6 +589,8 @@ const src_default = {
         if (!id) return json({ ok: false, error: "ID do arquivo não informado." }, 400);
         const d = await driveDownload(id);
         if (d.err === "not_public") return json({ ok: false, error: "Esse arquivo NÃO está público. No Drive: botão direito no arquivo > Compartilhar > 'Qualquer pessoa com o link' > Leitor. Depois tente de novo." }, 403);
+        if (d.err === "not_found") return json({ ok: false, error: "Arquivo não encontrado no Drive. Confira o link — o arquivo pode ter sido apagado, movido, ou o link está errado." }, 404);
+        if (d.err === "not_pdf") return json({ ok: false, error: "O arquivo baixado do Drive não é um PDF válido. Confira se o link é de um PDF de holerite (não um documento do Google Docs, nem uma pasta)." }, 502);
         if (d.err === "confirm") return json({ ok: false, error: "O Google pediu confirmação de download e não liberou. Baixe o arquivo manualmente no Drive e arraste aqui." }, 502);
         if (d.err) return json({ ok: false, error: "Drive respondeu erro (" + d.err + "). Verifique se o arquivo está público." }, 502);
         const ct = d.resp.headers.get("Content-Type") || "application/octet-stream";
