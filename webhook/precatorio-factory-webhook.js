@@ -24,17 +24,14 @@ async function getCustomerEmail(customerId, apiKey) {
 }
 
 // Defesa em profundidade contra webhook falsificado: não confia só no
-// corpo do evento — busca o pagamento de novo no Asaas e só libera se o
-// status for RECEIVED/CONFIRMED e o valor for o preço do plano (97 ou 970).
-async function verifyPayment(paymentId, apiKey) {
+// corpo do evento — busca o pagamento de novo no Asaas. O cliente usado
+// é sempre o do pagamento confirmado pelo Asaas, nunca o do evento.
+async function fetchPayment(paymentId, apiKey) {
   const res = await fetch(`${ASAAS_API}/payments/${paymentId}`, {
     headers: { access_token: apiKey, "Content-Type": "application/json" },
   });
   if (!res.ok) return null;
-  const d = await res.json();
-  if (d.status !== "RECEIVED" && d.status !== "CONFIRMED") return null;
-  if (d.value !== 97 && d.value !== 970) return null;
-  return d;
+  return await res.json();
 }
 
 export default {
@@ -72,11 +69,17 @@ export default {
 
     const event = body.event;
     const payment = body.payment || {};
-    const customerId = payment.customer;
-
-    if (!customerId) {
-      return json(200, { ok: true, skipped: "no_customer" });
+    if (!payment.id) {
+      return json(200, { ok: true, skipped: "no_payment_id" });
     }
+
+    // Revalida o pagamento direto no Asaas antes de qualquer ação.
+    // O cliente é o do pagamento confirmado pelo Asaas, nunca o do evento.
+    const verified = await fetchPayment(payment.id, env.ASAAS_API_KEY);
+    if (!verified || !verified.customer) {
+      return json(200, { ok: true, skipped: "payment_not_verified" });
+    }
+    const customerId = verified.customer;
 
     // 3. Busca o e-mail do cliente no Asaas (o evento só traz o ID)
     const email = await getCustomerEmail(customerId, env.ASAAS_API_KEY);
@@ -86,10 +89,12 @@ export default {
     const key = `access:${email.toLowerCase()}`;
 
     if (event === "PAYMENT_RECEIVED" || event === "PAYMENT_CONFIRMED") {
-      // Revalida o pagamento direto no Asaas antes de liberar qualquer acesso.
-      const verified = payment.id ? await verifyPayment(payment.id, env.ASAAS_API_KEY) : null;
-      if (!verified) {
-        return json(200, { ok: true, skipped: "payment_not_verified" });
+      // Só libera se o status for RECEIVED/CONFIRMED e o valor for o preço do plano (97 ou 970).
+      if (verified.status !== "RECEIVED" && verified.status !== "CONFIRMED") {
+        return json(200, { ok: true, skipped: "payment_not_confirmed" });
+      }
+      if (verified.value !== 97 && verified.value !== 970) {
+        return json(200, { ok: true, skipped: "wrong_value" });
       }
       await env.PRECATORIO_ACCESS.put(
         key,
