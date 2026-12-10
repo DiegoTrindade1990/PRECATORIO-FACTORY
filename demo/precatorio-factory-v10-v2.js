@@ -109,8 +109,8 @@ body{background:linear-gradient(180deg,#eef4f1 0%,#f8fafc 320px);color:#0f172a;l
 </div>
 <div style="margin-top:28px">
 <h3 style="font-size:16px;margin-bottom:12px">Fila por Cliente</h3>
-<div class="card" style="margin-bottom:12px;padding:12px 16px"><label style="font-size:12px;font-weight:700">Licença-prêmio indenizada por ano <span class="muted">(opcional — ex.: 2022:1 = 1 licença indenizada em 2022)</span></label><input id="licInput" type="text" placeholder="Ex.: 2022:1" style="width:100%;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"><div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12px;font-weight:700">Período de (mês/ano)</label><input id="deInput" type="text" placeholder="Ex.: 05/2021" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div><div style="flex:1"><label style="font-size:12px;font-weight:700">Período até (mês/ano)</label><input id="ateInput" type="text" placeholder="Ex.: 04/2026" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div></div><div class="muted" style="margin-top:6px;font-size:11px">O cálculo dos reflexos usa só os meses de pagamento dentro do período. Vazio = todos os meses.</div></div><div id="totaisPorCliente" class="total-box"></div>
-<div class="card"><table class="table"><thead><tr><th>Cliente</th><th>Arquivo</th><th>Meses</th><th>Status</th><th>GAT 04.153</th><th>IRRF 70.012</th><th>GAT-AJ 08.358</th><th>Total GAT</th><th>Acao</th></tr></thead><tbody id="jobsBody"></tbody></table></div>
+<div class="card" style="margin-bottom:12px;padding:12px 16px"><label style="font-size:12px;font-weight:700">Rubrica-base dos reflexos <span class="muted">(quais rubricas entram na base do 13º/férias — padrão: GAT 04.153 + GAT-AJ 08.358. Ex.: para perito criminal, use 04.001 RETP)</span></label><input id="baseInput" type="text" placeholder="Ex.: 04.153,08.358" value="04.153,08.358" style="width:100%;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"><label style="font-size:12px;font-weight:700">Licença-prêmio indenizada por ano <span class="muted">(opcional — ex.: 2022:1 = 1 licença indenizada em 2022)</span></label><input id="licInput" type="text" placeholder="Ex.: 2022:1" style="width:100%;margin-top:6px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"><div style="display:flex;gap:8px;margin-top:8px"><div style="flex:1"><label style="font-size:12px;font-weight:700">Período de (mês/ano)</label><input id="deInput" type="text" placeholder="Ex.: 05/2021" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div><div style="flex:1"><label style="font-size:12px;font-weight:700">Período até (mês/ano)</label><input id="ateInput" type="text" placeholder="Ex.: 04/2026" style="width:100%;margin-top:4px;padding:8px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px"></div></div><div class="muted" style="margin-top:6px;font-size:11px">O cálculo dos reflexos usa só os meses de pagamento dentro do período. Vazio = todos os meses.</div></div><div id="totaisPorCliente" class="total-box"></div>
+<div class="card"><table class="table"><thead><tr><th>Cliente</th><th>Arquivo</th><th>Meses</th><th>Rubricas</th><th>Status</th><th>GAT 04.153</th><th>IRRF 70.012</th><th>GAT-AJ 08.358</th><th>Total base</th><th>Acao</th></tr></thead><tbody id="jobsBody"></tbody></table></div>
 </div>
 </div>
 <div id="validateModal" class="modal"><div class="modal-content">
@@ -321,23 +321,59 @@ async function textoPdf(file){
   }
   return paginas.join("\\n");
 }
-function rubrica(seg,code){
-  var esc=code.replace(".","\\.");
-  var re=new RegExp("^"+esc+"\\b.*?(\\d{1,3}(?:\\.\\d{3})*,\\d{2})\\s*[+-]\\s*$","gm");
-  var tot=0,m;
-  while((m=re.exec(seg)))tot+=parseBRL(m[1]);
-  return tot;
+// Nomes conhecidos das rubricas da Fazenda SP (para exibir na tela e na petição).
+// Códigos desconhecidos aparecem como "rubrica XX.XXX" — nunca inventamos o nome.
+var RUBRICA_NOMES={"01.001":"salário base","04.001":"RETP — Regime Especial de Trabalho Policial","04.153":"GAT — Gratificação por Acúmulo de Titularidade","04.239":"bonificação por resultado","08.358":"GAT-AJ — Gratificação Acúmulo Titularidade","09.001":"adicional por tempo de serviço","12.001":"adicional de insalubridade","12.079":"ajuda-custo alimentação de plantão","12.080":"ajuda-custo alimentação de plantão","16.005":"férias 1/3","23.001":"13º salário","70.012":"IRRF","70.013":"IRRF sobre férias","70.014":"IRRF sobre 13º"};
+function nomeRubrica(code){return RUBRICA_NOMES[code]||("rubrica "+code)}
+// Extrai TODAS as rubricas de um trecho de folha: {codigo: valor com sinal (+ ganho, - desconto)}.
+// Mesma regra da versão anterior (código no início da linha, valor no fim seguido de + ou -),
+// só que genérica: não depende mais da GAT existir.
+function extrairRubricas(seg){
+  var out={};
+  var linhas=seg.split("\\n");
+  for(var i=0;i<linhas.length;i++){
+    var m=linhas[i].match(/^(\\d{2}\\.\\d{3})\\b.*?(\\d{1,3}(?:\\.\\d{3})*,\\d{2})\\s*([+-])\\s*$/);
+    if(!m)continue;
+    var v=parseBRL(m[2])*(m[3]==="-"?-1:1);
+    out[m[1]]=(out[m[1]]||0)+v;
+  }
+  return out;
 }
 function parseHolerite(text){
-  var re=/FOLHA NORMAL\\s*-\\s*(\\d{2})\\/(\\d{4})/g;
+  // Segmenta por folha. FOLHA NORMAL e FOLHA SUPLEMENTAR viram competências;
+  // a suplementar SOMA na mesma competência (são ajustes — ex.: férias 1/3, bonificação —
+  // que não estão na folha normal daquele mês, nunca uma reemissão dela).
+  // A folha de 13º salário é registrada à parte (13º pago no ano), não é competência mensal.
+  var re=/(FOLHA NORMAL|FOLHA SUPLEMENTAR|13\\. SALARIO)\\s*-\\s*(\\d{2})\\/(\\d{4})/g;
   var starts=[],m;
-  while((m=re.exec(text)))starts.push({idx:m.index,comp:m[1]+"/"+m[2]});
-  if(!starts.length)return{meses:[],found:false};
-  var meses=starts.map(function(s,i){
+  while((m=re.exec(text)))starts.push({idx:m.index,tipo:m[1],comp:m[2]+"/"+m[3]});
+  if(!starts.length)return{meses:[],found:false,decimoTerceiro:{}};
+  var porComp={},ordem=[],decimo={};
+  starts.forEach(function(s,i){
     var seg=text.slice(s.idx,i+1<starts.length?starts[i+1].idx:undefined);
-    return{competencia:s.comp,gat:rubrica(seg,"04.153"),gatAj:rubrica(seg,"08.358"),ajudaCusto:rubrica(seg,"12.080"),irrf:rubrica(seg,"70.012")+rubrica(seg,"70.013")};
+    var rub=extrairRubricas(seg);
+    if(s.tipo==="13. SALARIO"){
+      var ano=s.comp.split("/")[1];
+      var v=rub["23.001"]||0;
+      if(v>0)decimo[ano]=(decimo[ano]||0)+v;
+      return;
+    }
+    var c=porComp[s.comp];
+    if(!c){c={competencia:s.comp,rubricas:{}};porComp[s.comp]=c;ordem.push(c);}
+    Object.keys(rub).forEach(function(code){c.rubricas[code]=(c.rubricas[code]||0)+rub[code];});
   });
-  return{meses:meses,found:meses.some(function(x){return x.gat>0})};
+  var meses=ordem.map(function(c){
+    var r=c.rubricas;
+    return{competencia:c.competencia,rubricas:r,
+      gat:Math.abs(r["04.153"]||0),gatAj:Math.abs(r["08.358"]||0),
+      ajudaCusto:Math.abs(r["12.080"]||0),
+      irrf:Math.abs(r["70.012"]||0)+Math.abs(r["70.013"]||0)};
+  });
+  // Vale como holerite se tem ao menos uma competência com ganho (qualquer rubrica positiva)
+  // ou uma folha de 13º. Não exige mais GAT: quem não tem GAT (ex.: perito criminal, que
+  // recebe RETP) também entra na fila com os cálculos possíveis.
+  var found=meses.some(function(x){return Object.keys(x.rubricas).some(function(code){return x.rubricas[code]>0})})||Object.keys(decimo).length>0;
+  return{meses:meses,found:found,decimoTerceiro:decimo};
 }
 async function runExtraction(){
   for(var k in mapaClientes){var c=mapaClientes[k];if(!c||c.trim()===""||c==="NAO IDENTIFICADO"){alert("Cliente vazio para um dos arquivos.");return}}
@@ -354,9 +390,10 @@ async function runExtraction(){
       var tGat=r.meses.reduce(function(s,x){return s+x.gat},0);
       var tIr=r.meses.reduce(function(s,x){return s+x.irrf},0);
       var tAj=r.meses.reduce(function(s,x){return s+x.gatAj},0);
+      var tVenc=r.meses.reduce(function(s,x){return s+Object.keys(x.rubricas).reduce(function(a,code){return a+Math.max(0,x.rubricas[code])},0)},0);
       var errTxt="";
       if(!r.found&&texto.trim().length<20)errTxt="Não consegui ler nenhum texto deste PDF — parece ser uma imagem escaneada. O sistema só lê PDFs com texto.";
-      extracoesPendentes[p.file.name+"|"+i]={meses:r.meses,found:r.found,totalGat:tGat,totalIr:tIr,totalGatAj:tAj,texto:(""+texto).slice(0,400),erro:errTxt||undefined};
+      extracoesPendentes[p.file.name+"|"+i]={meses:r.meses,found:r.found,totalGat:tGat,totalIr:tIr,totalGatAj:tAj,totalVenc:tVenc,decimoTerceiro:r.decimoTerceiro||{},texto:(""+texto).slice(0,400),erro:errTxt||undefined};
     }catch(e){
       var msg=String(e&&e.message||e);
       if(msg.indexOf("Invalid PDF structure")>=0)msg="O arquivo não é um PDF válido (o download pode ter vindo errado do Drive). Baixe manualmente e arraste aqui.";
@@ -373,9 +410,19 @@ function mostrarResultado(){
     var ex=extracoesPendentes[p.file.name+"|"+i]||{meses:[],found:false};
     var comp=ex.meses.map(function(x){return x.competencia}).join(", ");
     if(ex.found){
-      html+="<div class=vrow><div style=flex:1;font-size:12px><b>"+p.file.name+"</b> <span class='pill pill-ok'>HOLERITE</span><br><span class=muted>"+ex.meses.length+" competências: "+comp+"</span></div><div style=text-align:right;font-size:12px>GAT <b>R$ "+fmtBR(ex.totalGat)+"</b><br>IRRF R$ "+fmtBR(ex.totalIr)+" · GAT-AJ R$ "+fmtBR(ex.totalGatAj)+"</div></div>";
+      // Resumo das rubricas encontradas (top 3 ganhos) — mostra o que o holerite TEM,
+      // mesmo quando não há GAT (ex.: perito criminal recebe RETP, não GAT).
+      var totRub={};
+      ex.meses.forEach(function(x){Object.keys(x.rubricas||{}).forEach(function(code){var v=x.rubricas[code];if(v>0)totRub[code]=(totRub[code]||0)+v})});
+      var tops=Object.keys(totRub).sort(function(a,b){return totRub[b]-totRub[a]}).slice(0,3).map(function(code){return code+" R$ "+fmtBR(totRub[code])}).join(" · ");
+      var dec=ex.decimoTerceiro||{};
+      var decTxt=Object.keys(dec).map(function(a){return "13º/"+a+" R$ "+fmtBR(dec[a])}).join(" · ");
+      var detalhe=ex.meses.length+" competências: "+comp;
+      if(tops)detalhe+=" · "+tops;
+      if(decTxt)detalhe+=" · "+decTxt;
+      html+="<div class=vrow><div style=flex:1;font-size:12px><b>"+p.file.name+"</b> <span class='pill pill-ok'>HOLERITE</span><br><span class=muted>"+detalhe+"</span></div><div style=text-align:right;font-size:12px>Vencimentos <b>R$ "+fmtBR(ex.totalVenc||0)+"</b><br>IRRF R$ "+fmtBR(ex.totalIr)+"</div></div>";
     }else{
-      html+="<div class=vrow><div style=flex:1;font-size:12px><b>"+p.file.name+"</b> <span class='pill pill-warn'>SEM RUBRICA GAT</span><br><span class=muted>"+(ex.erro?("Erro: "+ex.erro):"Não achei a rubrica 04.153 — confira se é holerite da Fazenda SP.")+"</span></div><div style=text-align:right;font-size:12px\\">Não vai para a fila</div></div>";
+      html+="<div class=vrow><div style=flex:1;font-size:12px><b>"+p.file.name+"</b> <span class='pill pill-warn'>SEM RUBRICAS</span><br><span class=muted>"+(ex.erro?("Erro: "+ex.erro):"Não achei nenhuma rubrica de vencimento — confira se é holerite da Fazenda SP.")+"</span></div><div style=text-align:right;font-size:12px\\">Não vai para a fila</div></div>";
     }
   });
   $("resultList").innerHTML=html;
@@ -392,7 +439,7 @@ async function enviarFila(){
     if(ex&&ex.found){
       form.append("files",p.file);
       mapa[p.file.name]=mapaClientes[p.file.name+"|"+i];
-      extArr.push({meses:ex.meses,totalGat:ex.totalGat,totalIr:ex.totalIr,totalGatAj:ex.totalGatAj});
+      extArr.push({meses:ex.meses,totalGat:ex.totalGat,totalIr:ex.totalIr,totalGatAj:ex.totalGatAj,decimoTerceiro:ex.decimoTerceiro||{}});
       enviados++;
     }
   });
@@ -490,18 +537,22 @@ async function baixarDriveFile(id){
 async function loadJobs(){
   try{
     var resp=await fetch("/api/jobs");var jobs=await resp.json();
-    if(!jobs||jobs.length==0){$("jobsBody").innerHTML="<tr><td colspan=9 style=text-align:center;color:#94a3b8;padding:32px>Nenhum job — envie holerites acima</td></tr>";$("totaisPorCliente").innerHTML="";return}
+    if(!jobs||jobs.length==0){$("jobsBody").innerHTML="<tr><td colspan=10 style=text-align:center;color:#94a3b8;padding:32px>Nenhum job — envie holerites acima</td></tr>";$("totaisPorCliente").innerHTML="";return}
+    var baseCodes=(function(){try{var v=(document.getElementById("baseInput")||{}).value||"04.153,08.358";return v.split(",").map(function(s){return s.trim()}).filter(function(s){return /^\\d{2}\\.\\d{3}$/.test(s)})}catch(_){return["04.153","08.358"]}})();
+    if(!baseCodes.length)baseCodes=["04.153","08.358"];
+    function baseDeJob(j){var t=0;(j.meses||[]).forEach(function(mm){var rub=mm.rubricas||{};if(Object.keys(rub).length){baseCodes.forEach(function(c){t+=Math.abs(rub[c]||0)})}else{t+=(mm.gat||0)+(mm.gatAj||0)}});return t}
+    function resumoRubricas(j){var tot={};(j.meses||[]).forEach(function(mm){Object.keys(mm.rubricas||{}).forEach(function(code){var v=mm.rubricas[code];if(v>0)tot[code]=(tot[code]||0)+v})});var ks=Object.keys(tot);if(!ks.length)return"<span class=muted>—</span>";return ks.sort(function(a,b){return tot[b]-tot[a]}).slice(0,3).map(function(code){return code+" R$ "+fmtBR(tot[code])}).join("<br>")}
     var pc={};
-    jobs.forEach(function(j){if(!pc[j.cliente])pc[j.cliente]={gat:0,ir:0,aj:0,qtd:0,meses:0};pc[j.cliente].gat+=j.totalGat||0;pc[j.cliente].ir+=j.totalIr||0;pc[j.cliente].aj+=j.totalGatAj||0;pc[j.cliente].qtd++;pc[j.cliente].meses+=(j.meses?j.meses.length:0)});
+    jobs.forEach(function(j){if(!pc[j.cliente])pc[j.cliente]={gat:0,ir:0,aj:0,base:0,qtd:0,meses:0};pc[j.cliente].gat+=j.totalGat||0;pc[j.cliente].ir+=j.totalIr||0;pc[j.cliente].aj+=j.totalGatAj||0;pc[j.cliente].base+=baseDeJob(j);pc[j.cliente].qtd++;pc[j.cliente].meses+=(j.meses?j.meses.length:0)});
     var th="";
-    Object.keys(pc).forEach(function(c){var d=pc[c];th+="<div class=total-card cliente><span>"+c+" ("+d.qtd+" arq · "+d.meses+" meses)</span><b>R$ "+fmtBR(d.gat+d.aj)+"</b><div class=muted>GAT R$ "+fmtBR(d.gat)+" · GAT-AJ R$ "+fmtBR(d.aj)+" · IRRF R$ "+fmtBR(d.ir)+"</div><button class=btn-gold style=margin-top:10px;font-size:11px data-c="+encodeURIComponent(c)+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></div>"});
+    Object.keys(pc).forEach(function(c){var d=pc[c];th+="<div class=total-card cliente><span>"+c+" ("+d.qtd+" arq · "+d.meses+" meses)</span><b>R$ "+fmtBR(d.base)+"</b><div class=muted>Base ("+baseCodes.join("+")+") R$ "+fmtBR(d.base)+" · GAT R$ "+fmtBR(d.gat)+" · GAT-AJ R$ "+fmtBR(d.aj)+" · IRRF R$ "+fmtBR(d.ir)+"</div><button class=btn-gold style=margin-top:10px;font-size:11px data-c="+encodeURIComponent(c)+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></div>"});
     $("totaisPorCliente").innerHTML=th;
     $("jobsBody").innerHTML=jobs.map(function(j){
       var pill=j.status==="CONCLUIDO"?"<span class='pill pill-ok'>CONCLUÍDO</span>":"<span class='pill pill-err'>ERRO</span>";
-      return "<tr><td><b>"+(j.cliente||"-")+"</b></td><td>"+j.filename+"</td><td>"+(j.meses?j.meses.length:0)+"</td><td>"+pill+"</td><td>R$ "+fmtBR(j.totalGat||0)+"</td><td>R$ "+fmtBR(j.totalIr||0)+"</td><td>R$ "+fmtBR(j.totalGatAj||0)+"</td><td><b>R$ "+fmtBR((j.totalGat||0)+(j.totalGatAj||0))+"</b></td><td><button class=btn style=font-size:10px;padding:5px data-c="+encodeURIComponent(j.cliente||"")+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></td></tr>"}).join("");
+      return "<tr><td><b>"+(j.cliente||"-")+"</b></td><td>"+j.filename+"</td><td>"+(j.meses?j.meses.length:0)+"</td><td style=font-size:11px>"+resumoRubricas(j)+"</td><td>"+pill+"</td><td>R$ "+fmtBR(j.totalGat||0)+"</td><td>R$ "+fmtBR(j.totalIr||0)+"</td><td>R$ "+fmtBR(j.totalGatAj||0)+"</td><td><b>R$ "+fmtBR(baseDeJob(j))+"</b></td><td><button class=btn style=font-size:10px;padding:5px data-c="+encodeURIComponent(j.cliente||"")+" onclick=gerarPeticao(decodeURIComponent(this.dataset.c))>Peticao</button></td></tr>"}).join("");
   }catch(e){console.error(e)}
 }
-function gerarPeticao(c){var q="";try{var li=document.getElementById("licInput");var di=document.getElementById("deInput");var ai=document.getElementById("ateInput");if(li&&li.value.trim())q+="&lic="+encodeURIComponent(li.value.trim());if(di&&di.value.trim())q+="&de="+encodeURIComponent(di.value.trim());if(ai&&ai.value.trim())q+="&ate="+encodeURIComponent(ai.value.trim())}catch(_){}window.open("/api/peticao?cliente="+encodeURIComponent(c)+q,"_blank")}
+function gerarPeticao(c){var q="";try{var bi=document.getElementById("baseInput");var li=document.getElementById("licInput");var di=document.getElementById("deInput");var ai=document.getElementById("ateInput");if(bi&&bi.value.trim())q+="&base="+encodeURIComponent(bi.value.trim());if(li&&li.value.trim())q+="&lic="+encodeURIComponent(li.value.trim());if(di&&di.value.trim())q+="&de="+encodeURIComponent(di.value.trim());if(ai&&ai.value.trim())q+="&ate="+encodeURIComponent(ai.value.trim())}catch(_){}window.open("/api/peticao?cliente="+encodeURIComponent(c)+q,"_blank")}
 window.gerarPeticao=gerarPeticao;
 setupButtons();
 if(document.readyState==="loading"){document.addEventListener("DOMContentLoaded",setupButtons)}
@@ -691,11 +742,14 @@ const src_default = {
           if (Array.isArray(extracoes)) ext = extracoes[idx] || null;
           else if (extracoes && typeof extracoes === "object") ext = extracoes[f.name] || null;
           const id = crypto.randomUUID();
+          const dec = (ext && ext.decimoTerceiro) || {};
+          const temDecimo = Object.keys(dec).length > 0;
           const job = {
             id, filename: f.name, size: f.size, cliente,
-            status: (ext && ext.meses && ext.meses.length > 0) ? "CONCLUIDO" : "ERRO",
+            status: ((ext && ext.meses && ext.meses.length > 0) || temDecimo) ? "CONCLUIDO" : "ERRO",
             origem: "UPLOAD", createdAt: new Date().toISOString(),
             meses: (ext && ext.meses) || [],
+            decimoTerceiro: dec,
             totalGat: (ext && ext.totalGat) || 0,
             totalIr: (ext && ext.totalIr) || 0,
             totalGatAj: (ext && ext.totalGatAj) || 0,
@@ -720,6 +774,9 @@ const src_default = {
     }
 
     // ---- /api/peticao: tabela por competência + reflexos (13º/férias/1/3/licença) ----
+    // A rubrica-base dos reflexos é escolhida por parâmetro (?base=04.153,08.358).
+    // Padrão: GAT. Qualquer rubrica pode ser a base (ex.: 04.001 RETP) — o cálculo dos
+    // reflexos incrementais (base/12 etc.) é o mesmo; a tese jurídica é do advogado.
     if (url.pathname === "/api/peticao" && request.method === "GET") {
       const cliente = url.searchParams.get("cliente") || "";
       const licRaw = url.searchParams.get("lic") || "";
@@ -727,6 +784,12 @@ const src_default = {
       licRaw.split(",").forEach((p) => { const m = p.trim().match(/^(\d{4})\s*:\s*(\d+)$/); if (m) licMap[m[1]] = parseInt(m[2], 10); });
       const deRaw = url.searchParams.get("de") || "";
       const ateRaw = url.searchParams.get("ate") || "";
+      const baseRaw = (url.searchParams.get("base") || "04.153,08.358").trim();
+      let baseCodes = baseRaw.split(",").map((s) => s.trim()).filter((s) => /^\d{2}\.\d{3}$/.test(s));
+      if (!baseCodes.length) baseCodes = ["04.153", "08.358"];
+      const ehBaseGat = baseCodes.length === 2 && baseCodes.includes("04.153") && baseCodes.includes("08.358");
+      const NOMES = { "01.001": "salário base", "04.001": "RETP — Regime Especial de Trabalho Policial", "04.153": "GAT — Gratificação por Acúmulo de Titularidade", "04.239": "bonificação por resultado", "08.358": "GAT-AJ — Gratificação Acúmulo Titularidade", "09.001": "adicional por tempo de serviço", "12.001": "adicional de insalubridade", "12.079": "ajuda-custo alimentação de plantão", "12.080": "ajuda-custo alimentação de plantão", "16.005": "férias 1/3", "23.001": "13º salário", "70.012": "IRRF", "70.013": "IRRF sobre férias", "70.014": "IRRF sobre 13º" };
+      const nomeBase = baseCodes.map((c) => c + " (" + (NOMES[c] || "rubrica " + c) + ")").join(" + ");
       function numMes(c) { const p = c.split("/"); return parseInt(p[1], 10) * 12 + parseInt(p[0], 10); }
       const deN = /^\d{2}\/\d{4}$/.test(deRaw) ? numMes(deRaw) : null;
       const ateN = /^\d{2}\/\d{4}$/.test(ateRaw) ? numMes(ateRaw) : null;
@@ -739,25 +802,36 @@ const src_default = {
       const cn = cliente || ((jobs[0] && jobs[0].cliente) || "AUTOR");
       const fmt = (n) => Number(n || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const mesesMap = {};
+      const decimoPago = {};
       jobs.forEach((j) => {
+        Object.keys(j.decimoTerceiro || {}).forEach((a) => { decimoPago[a] = (decimoPago[a] || 0) + (j.decimoTerceiro[a] || 0); });
         (j.meses || []).forEach((mm) => {
           const key = mm.competencia;
-          if (!mesesMap[key]) mesesMap[key] = { competencia: key, gat: 0, gatAj: 0, irrf: 0 };
-          mesesMap[key].gat += mm.gat || 0;
-          mesesMap[key].gatAj += mm.gatAj || 0;
-          mesesMap[key].irrf += mm.irrf || 0;
+          if (!mesesMap[key]) mesesMap[key] = { competencia: key, gat: 0, gatAj: 0, irrf: 0, base: 0 };
+          const rub = mm.rubricas || {};
+          const temRub = Object.keys(rub).length > 0;
+          const g = temRub ? Math.abs(rub["04.153"] || 0) : (mm.gat || 0);
+          const a = temRub ? Math.abs(rub["08.358"] || 0) : (mm.gatAj || 0);
+          const ir = temRub ? Math.abs(rub["70.012"] || 0) + Math.abs(rub["70.013"] || 0) : (mm.irrf || 0);
+          let b = 0;
+          if (temRub) baseCodes.forEach((c) => { b += Math.abs(rub[c] || 0); });
+          else if (ehBaseGat) b = (mm.gat || 0) + (mm.gatAj || 0);
+          mesesMap[key].gat += g;
+          mesesMap[key].gatAj += a;
+          mesesMap[key].irrf += ir;
+          mesesMap[key].base += b;
         });
       });
       const chaves = Object.keys(mesesMap).sort((a, b) => {
         const pa = a.split("/"); const pb = b.split("/");
         return (pa[1] + pa[0]).localeCompare(pb[1] + pb[0]);
       });
-      let tG = 0, tA = 0, tI = 0;
+      let tG = 0, tA = 0, tI = 0, tB = 0;
       const linhas = chaves.map((k) => {
-        const d = mesesMap[k]; tG += d.gat; tA += d.gatAj; tI += d.irrf;
-        return "<tr><td>" + d.competencia + '</td><td style="text-align:right">R$ ' + fmt(d.gat) + '</td><td style="text-align:right">R$ ' + fmt(d.gatAj) + '</td><td style="text-align:right">R$ ' + fmt(d.irrf) + '</td><td style="text-align:right"><b>R$ ' + fmt(d.gat + d.gatAj) + "</b></td></tr>";
+        const d = mesesMap[k]; tG += d.gat; tA += d.gatAj; tI += d.irrf; tB += d.base;
+        return "<tr><td>" + d.competencia + '</td><td style="text-align:right">R$ ' + fmt(d.gat) + '</td><td style="text-align:right">R$ ' + fmt(d.gatAj) + '</td><td style="text-align:right">R$ ' + fmt(d.irrf) + '</td><td style="text-align:right"><b>R$ ' + fmt(d.base) + "</b></td></tr>";
       }).join("");
-      // ---- reflexos: mês de pagamento = folha + 1 mês; base = GAT 04.153 + GAT-AJ 08.358 ----
+      // ---- reflexos: mês de pagamento = folha + 1 mês; base = rubrica(s) escolhida(s) ----
       function proxMes(comp) {
         const p = comp.split("/"); let m = parseInt(p[0], 10) + 1; let y = parseInt(p[1], 10);
         if (m > 12) { m = 1; y += 1; }
@@ -771,9 +845,10 @@ const src_default = {
         if (ateN !== null && numMes(pm) > ateN) return;
         pagMeses.add(pm);
         const y = pm.split("/")[1];
-        if (!anos[y]) anos[y] = { ano: y, gat: 0, aj: 0 };
+        if (!anos[y]) anos[y] = { ano: y, gat: 0, aj: 0, base: 0 };
         anos[y].gat += mesesMap[k].gat;
         anos[y].aj += mesesMap[k].gatAj;
+        anos[y].base += mesesMap[k].base;
       });
       const anosOrd = Object.keys(anos).sort();
       const faltas = [];
@@ -788,7 +863,7 @@ const src_default = {
       let causa = 0;
       const linhasDer = anosOrd.map((y) => {
         const a = anos[y];
-        const base = a.gat + a.aj;
+        const base = a.base;
         const d13 = base / 12, fer = base / 12, terco = fer / 3;
         const nLic = licMap[y] || 0;
         const lic = (base / 12) * nLic;
@@ -798,7 +873,17 @@ const src_default = {
       }).join("");
       const avisoFaltas = faltas.length ? '<p class="nota"><b>Atenção — meses de pagamento sem holerite na fila (não entraram no cálculo):</b> ' + faltas.join(", ") + '. Se você tiver esses holerites, envie-os e gere a petição novamente.</p>' : "";
       const periodoTxt = (deRaw || ateRaw) ? (" Período considerado (meses de pagamento): " + (deRaw || "início") + " a " + (ateRaw || "fim") + ".") : "";
-      const p = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Peticao - " + cn + "</title><style>body{font-family:Times,serif;margin:40px;line-height:1.7;font-size:13px}h1{text-align:center;font-size:16px;text-transform:uppercase}h2{text-align:center;font-size:14px;text-transform:uppercase}table{width:100%;border-collapse:collapse;margin:20px 0;font-size:11px}th,td{border:1px solid #000;padding:6px 8px}th{background:#f0f0f0;text-align:center}.right{text-align:right}.total-row{background:#e8e8e8;font-weight:bold}p{text-align:justify}.nota{font-size:11px;color:#444}</style></head><body><h1>Excelentissimo Senhor Doutor Juiz de Direito da Vara da Fazenda Publica - Sao Paulo/SP</h1><p><b>" + cn.toUpperCase() + "</b>, policial civil, por seu advogado, vem propor</p><h2>Acao de Obrigacao de Fazer cumulada com Pagamento Retroativo - Inclusao da GAT na base de calculo do 13 salario, ferias, 1/3 de ferias e licenca-premio indenizada</h2><p>Pretensão de inclusão da Gratificação por Acúmulo de Titularidade (GAT), rubricas 04.153 e 08.358 (GAT-AJ), na base de cálculo do 13º salário, das férias, do terço constitucional de férias e da licença-prêmio indenizada, conforme tese firmada no PUIL nº 0000016-85.2022.8.26.9021 e no ARE nº 1.488.554 AgR/SP (STF).</p><h2 style=\"text-align:left\">1. GAT recebida por competência (holerites anexados)</h2><table><thead><tr><th>Competência</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>IRRF 70.012</th><th>Total GAT</th></tr></thead><tbody>" + linhas + '<tr class="total-row"><td>TOTAL</td><td class="right">R$ ' + fmt(tG) + '</td><td class="right">R$ ' + fmt(tA) + '</td><td class="right">R$ ' + fmt(tI) + '</td><td class="right">R$ ' + fmt(tG + tA) + "</td></tr></tbody></table>" + avisoFaltas + "<h2 style=\"text-align:left\">2. Reflexos devidos por ano de pagamento (13º = base/12; férias = base/12; 1/3 = férias/3; licença-prêmio = base/12 por licença indenizada)</h2><table><thead><tr><th>Ano</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>Base total</th><th>13º salário</th><th>Férias</th><th>1/3 de férias</th><th>Licença-prêmio</th><th>Total devido</th></tr></thead><tbody>" + linhasDer + '<tr class="total-row"><td>TOTAL</td><td class="right" colspan="7">Valor da causa</td><td class="right">R$ ' + fmt(causa) + "</td></tr></tbody></table><p>Da-se a causa o valor de R$ " + fmt(causa) + '.</p><p class="nota">Valores extraídos diretamente dos Demonstrativos de Pagamento (holerites) da Fazenda SP anexados. A base de cada ano é a soma da GAT recebida (04.153 + 08.358) nas folhas pagas naquele ano — a folha de MM/YYYY é paga em MM+1/YYYY.' + periodoTxt + ' A rubrica 12.080 (ajuda-custo alimentação de plantão) não é IRRF e não entra nesta apuração. Confira os valores antes de protocolar.</p><p style="text-align:right;margin-top:50px">Sao Paulo, ' + (new Date()).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) + "<br><br>_________________________<br>Advogado(a)<br>OAB/SP</p></body></html>";
+      const decimoTxt = Object.keys(decimoPago).sort().length ? '<p class="nota"><b>13º salário já pago, conforme as folhas de 13º anexadas:</b> ' + Object.keys(decimoPago).sort().map((a) => a + ": R$ " + fmt(decimoPago[a])).join("; ") + '. Valores apenas informativos — a causa é o total dos reflexos da rubrica-base.</p>' : "";
+      const teseTitulo = ehBaseGat
+        ? "Acao de Obrigacao de Fazer cumulada com Pagamento Retroativo - Inclusao da GAT na base de calculo do 13 salario, ferias, 1/3 de ferias e licenca-premio indenizada"
+        : "Acao de Obrigacao de Fazer cumulada com Pagamento Retroativo - Inclusao da rubrica " + baseCodes.join(", ") + " na base de calculo do 13 salario, ferias, 1/3 de ferias e licenca-premio indenizada";
+      const teseTexto = ehBaseGat
+        ? "Pretensão de inclusão da Gratificação por Acúmulo de Titularidade (GAT), rubricas 04.153 e 08.358 (GAT-AJ), na base de cálculo do 13º salário, das férias, do terço constitucional de férias e da licença-prêmio indenizada, conforme tese firmada no PUIL nº 0000016-85.2022.8.26.9021 e no ARE nº 1.488.554 AgR/SP (STF)."
+        : "Pretensão de inclusão da rubrica " + nomeBase + ", na base de cálculo do 13º salário, das férias, do terço constitucional de férias e da licença-prêmio indenizada. Os reflexos abaixo são calculados sobre a rubrica-base indicada (13º = base/12; férias = base/12; 1/3 = férias/3; licença-prêmio = base/12 por licença indenizada). Confira a tese jurídica aplicável a esta rubrica antes de protocolar.";
+      const notaBase = ehBaseGat
+        ? "Valores extraídos diretamente dos Demonstrativos de Pagamento (holerites) da Fazenda SP anexados. A base de cada ano é a soma da GAT recebida (04.153 + 08.358) nas folhas pagas naquele ano — a folha de MM/YYYY é paga em MM+1/YYYY." + periodoTxt + " A rubrica 12.080 (ajuda-custo alimentação de plantão) não é IRRF e não entra nesta apuração. Confira os valores antes de protocolar."
+        : "Valores extraídos diretamente dos Demonstrativos de Pagamento (holerites) da Fazenda SP anexados. A base de cada ano é a soma da rubrica " + nomeBase + " nas folhas pagas naquele ano — a folha de MM/YYYY é paga em MM+1/YYYY." + periodoTxt + " A rubrica 12.080 (ajuda-custo alimentação de plantão) não é IRRF e não entra nesta apuração. Confira a tese e os valores antes de protocolar.";
+      const p = "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Peticao - " + cn + "</title><style>body{font-family:Times,serif;margin:40px;line-height:1.7;font-size:13px}h1{text-align:center;font-size:16px;text-transform:uppercase}h2{text-align:center;font-size:14px;text-transform:uppercase}table{width:100%;border-collapse:collapse;margin:20px 0;font-size:11px}th,td{border:1px solid #000;padding:6px 8px}th{background:#f0f0f0;text-align:center}.right{text-align:right}.total-row{background:#e8e8e8;font-weight:bold}p{text-align:justify}.nota{font-size:11px;color:#444}</style></head><body><h1>Excelentissimo Senhor Doutor Juiz de Direito da Vara da Fazenda Publica - Sao Paulo/SP</h1><p><b>" + cn.toUpperCase() + "</b>, policial civil, por seu advogado, vem propor</p><h2>" + teseTitulo + "</h2><p>" + teseTexto + "</p><h2 style=\"text-align:left\">1. Valores recebidos por competência (holerites anexados)</h2><table><thead><tr><th>Competência</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>IRRF 70.012</th><th>Base (" + baseCodes.join("+") + ")</th></tr></thead><tbody>" + linhas + '<tr class="total-row"><td>TOTAL</td><td class="right">R$ ' + fmt(tG) + '</td><td class="right">R$ ' + fmt(tA) + '</td><td class="right">R$ ' + fmt(tI) + '</td><td class="right">R$ ' + fmt(tB) + "</td></tr></tbody></table>" + avisoFaltas + "<h2 style=\"text-align:left\">2. Reflexos devidos por ano de pagamento (13º = base/12; férias = base/12; 1/3 = férias/3; licença-prêmio = base/12 por licença indenizada)</h2><table><thead><tr><th>Ano</th><th>GAT 04.153</th><th>GAT-AJ 08.358</th><th>Base total</th><th>13º salário</th><th>Férias</th><th>1/3 de férias</th><th>Licença-prêmio</th><th>Total devido</th></tr></thead><tbody>" + linhasDer + '<tr class="total-row"><td>TOTAL</td><td class="right" colspan="7">Valor da causa</td><td class="right">R$ ' + fmt(causa) + "</td></tr></tbody></table>" + decimoTxt + "<p>Da-se a causa o valor de R$ " + fmt(causa) + '.</p><p class="nota">' + notaBase + "</p><p style=\"text-align:right;margin-top:50px\">Sao Paulo, " + (new Date()).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) + "<br><br>_________________________<br>Advogado(a)<br>OAB/SP</p></body></html>";
       return new Response(p, { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
 
