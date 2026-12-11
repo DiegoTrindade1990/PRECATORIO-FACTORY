@@ -1,0 +1,97 @@
+# Deploy dos Workers do Precatório Factory na Cloudflare via wrangler.
+# DISPARO MANUAL APENAS (workflow_dispatch). Não dispara em push nem em PR.
+# NÃO ESTÁ ATIVADO: para rodar, o dono precisa criar os secrets
+# CLOUDFLARE_API_TOKEN e CLOUDFLARE_ACCOUNT_ID no repositório
+# (Settings > Secrets and variables > Actions). Sem eles, o job falha
+# antes de tocar em qualquer Worker. Ver o README do repositório `central`
+# para o passo a passo e a recomendação de esperar o lançamento de 14/12/2026.
+#
+# O que o workflow faz:
+# 1. Monta o bundle da V10 (wrapper + worker interno) com
+#    scripts/monta-bundle-v10.js e valida a sintaxe dos 4 arquivos de Worker.
+# 2. Publica SOMENTE o Worker escolhido no disparo manual.
+# 3. Roda um teste de fumaça na URL pública do Worker publicado.
+# O deploy pelo wrangler não remove os segredos já configurados no Worker
+# (ASAAS_API_KEY, WEBHOOK_TOKEN) nem o conteúdo do KV.
+
+name: Deploy Workers (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: "Worker a publicar"
+        required: true
+        type: choice
+        options:
+          - v10-test
+          - v10
+          - demo
+          - demo-rapido
+          - webhook
+        default: v10-test
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Montar o bundle da V10 e validar a sintaxe
+        run: |
+          node scripts/monta-bundle-v10.js
+          cp demo/precatorio-factory-v10-auth-v2.js /tmp/bundle-check.mjs
+          node --check /tmp/bundle-check.mjs
+          cp webhook/precatorio-factory-webhook.js /tmp/webhook-check.mjs
+          node --check /tmp/webhook-check.mjs
+          cp demo/precatorio-factory-demo-assinar.js /tmp/demo-check.mjs
+          node --check /tmp/demo-check.mjs
+          cp demo/precatorio-factory-demo-rapido.js /tmp/demo-rapido-check.mjs
+          node --check /tmp/demo-rapido-check.mjs
+
+      - name: Instalar o wrangler
+        run: npm install -g wrangler@4
+
+      - name: Deploy do Worker escolhido
+        run: |
+          case "${{ inputs.worker }}" in
+            v10)         CFG=wrangler.v10.toml ;;
+            demo)        CFG=wrangler.demo.toml ;;
+            webhook)     CFG=wrangler.webhook.toml ;;
+            v10-test)    CFG=wrangler.v10-test.toml ;;
+            demo-rapido) CFG=wrangler.demo-rapido.toml ;;
+          esac
+          echo "Config: $CFG"
+          npx wrangler deploy --config "$CFG"
+
+      - name: Teste de fumaça (smoke test)
+        run: |
+          case "${{ inputs.worker }}" in
+            v10)         URL="https://precatorio-factory.diegoferreiratrindade.workers.dev/login" ; ESPERADO=200 ;;
+            v10-test)    URL="https://precatorio-factory-v10-novo.diegoferreiratrindade.workers.dev/login" ; ESPERADO=200 ;;
+            demo)        URL="https://precatorio-factory-demo.diegoferreiratrindade.workers.dev/" ; ESPERADO=200 ;;
+            demo-rapido) URL="https://precatorio-factory-demo-rapido.diegoferreiratrindade.workers.dev/" ; ESPERADO=200 ;;
+            webhook)     URL="https://precatorio-factory-webhook.diegoferreiratrindade.workers.dev/health" ; ESPERADO=200 ;;
+          esac
+          CODIGO=$(curl -s -o /dev/null -w "%{http_code}" "$URL")
+          echo "$URL -> HTTP $CODIGO (esperado $ESPERADO)"
+          # /login aceita 200 (página) ou 303 (redirecionamento); o resto é exato.
+          case "$URL" in
+            */login) test "$CODIGO" = "200" || test "$CODIGO" = "303" ;;
+            *) test "$CODIGO" = "$ESPERADO" ;;
+          esac
+
+      - name: Conferir /api/auth/me sem sessão (só V10 e teste)
+        if: inputs.worker == 'v10' || inputs.worker == 'v10-test'
+        run: |
+          if [ "${{ inputs.worker }}" = "v10" ]; then BASE="https://precatorio-factory.diegoferreiratrindade.workers.dev"; else BASE="https://precatorio-factory-v10-novo.diegoferreiratrindade.workers.dev"; fi
+          CODIGO=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/auth/me")
+          echo "$BASE/api/auth/me -> HTTP $CODIGO (esperado 401)"
+          test "$CODIGO" = "401"
