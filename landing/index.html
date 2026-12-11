@@ -4,22 +4,235 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Precatório Factory — do documento bagunçado ao PDF pronto, sozinho</title>
-<meta name="description" content="Envie os documentos de precatório, o sistema organiza por data e ano, preenche a planilha de pagamento indevido e gera o PDF pronto. Teste a demonstração sozinho.">
-<style>body{font-family:system-ui,sans-serif;margin:0;padding:24px;line-height:1.6;max-width:720px}h1{font-size:1.8rem}ol li{margin:12px 0}a.cta{display:inline-block;background:#0b6b3a;color:#fff;padding:14px 20px;border-radius:10px;text-decoration:none;font-weight:700;margin-top:16px}</style>
+<meta name="description" content="Envie os documentos de precatório, o sistema organiza por data e ano, preenche a planilha de pagamento indevido e gera o PDF pronto. Crie sua conta e teste 7 dias grátis.">
+<style>
+:root{--green:#0b6b3a;--green-dark:#073d22;--green-deep:#052e1a;--gold:#f59e0b;--gold-dark:#3b2600;--ink:#14231a;--muted:#5b6b60;--bg:#f6f8f6;--card:#ffffff;--line:#e2e8e2;--red:#b3402e}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;line-height:1.6;color:var(--ink);background:var(--bg)}
+.wrap{max-width:780px;margin:0 auto;padding:0 20px}
+header{background:var(--green-deep);color:#fff;position:sticky;top:0;z-index:20}
+header .wrap{display:flex;align-items:center;justify-content:space-between;padding:12px 20px}
+.brand{font-weight:800;letter-spacing:.04em;font-size:15px}
+.brand span{color:var(--gold)}
+header a.login{color:#fff;text-decoration:none;font-weight:700;font-size:14px;border:1px solid rgba(255,255,255,.5);border-radius:999px;padding:8px 16px}
+.hero{background:radial-gradient(120% 130% at 85% 0%,#128a4d 0%,var(--green) 45%,var(--green-dark) 100%);color:#fff;padding:48px 0 56px;overflow:hidden}
+.hero h1{font-size:2rem;line-height:1.15;margin:0 0 12px}
+.hero h1 em{font-style:normal;color:var(--gold)}
+.hero p.sub{font-size:1.08rem;opacity:.94;margin:0 0 24px}
+.cta{display:inline-block;background:var(--gold);color:var(--gold-dark);font-weight:800;padding:15px 28px;border-radius:999px;text-decoration:none;font-size:16px;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+.cta.ghost{background:rgba(255,255,255,.12);color:#fff;border:2px solid #fff;box-shadow:none}
+.cta-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.fine{font-size:13px;opacity:.85;margin-top:16px}
+/* visual antes/depois */
+.visual{margin-top:32px;display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:stretch}
+.mini{background:#fff;color:var(--ink);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.28)}
+.mini .tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:4px 10px;margin-bottom:10px}
+.mini.before .tag{background:#fdeceb;color:var(--red)}
+.mini.after .tag{background:#e3f4ea;color:var(--green)}
+.mini h4{margin:0 0 10px;font-size:14px}
+.line{height:8px;border-radius:99px;background:#e6ebe6;margin:8px 0}
+.line.short{width:62%}
+.line.mid{width:82%}
+.line.jumble:nth-child(odd){width:88%}
+.line.jumble:nth-child(even){width:55%;background:#f0d9d5}
+.chiprow{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:11px;font-weight:700;background:#eef2ee;border-radius:999px;padding:4px 9px;color:var(--muted)}
+.chip.ok{background:#e3f4ea;color:var(--green)}
+.arrow{align-self:center;font-size:26px;color:var(--gold);font-weight:800}
+.afterline{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;padding:7px 0;border-top:1px solid var(--line)}
+.afterline:first-of-type{border-top:0}
+.afterline .yr{color:var(--muted);font-weight:600}
+.afterline .ok{color:var(--green)}
+.pdfbadge{margin-top:10px;background:var(--green);color:#fff;border-radius:10px;padding:10px 12px;font-weight:800;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+.pdfbadge span:last-child{font-weight:600;font-size:12px;opacity:.9}
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:32px}
+.stat{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:14px;padding:14px 10px;text-align:center}
+.stat b{display:block;font-size:1.25rem;line-height:1.2}
+.stat span{font-size:12px;opacity:.85}
+section{padding:48px 0}
+h2{font-size:1.5rem;margin:0 0 8px}
+.lead{color:var(--muted);margin:0 0 28px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:0 4px 14px rgba(20,35,26,.05)}
+.step .num{display:inline-flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;background:var(--green);color:#fff;font-weight:800;margin-bottom:12px}
+.step h3{margin:0 0 6px;font-size:1.05rem}
+.step p{margin:0;color:var(--muted);font-size:15px}
+.audience{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
+.audience span{background:#e3f4ea;color:var(--green-dark);font-weight:700;font-size:13px;border-radius:999px;padding:8px 14px}
+.demo{background:#fff;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.demo .box{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:24px}
+.demo a{color:var(--green);font-weight:700}
+details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:12px}
+details summary{font-weight:700;cursor:pointer;list-style:none}
+details summary::-webkit-details-marker{display:none}
+details summary::after{content:"+";float:right;color:var(--green);font-weight:800;font-size:1.2rem}
+details[open ] summary::after{content:"–"}
+details p{color:var(--muted);margin:12px 0 0}
+.price-card{background:var(--card);border:2px solid var(--green);border-radius:18px;padding:28px;max-width:480px;margin:0 auto;text-align:center;box-shadow:0 10px 30px rgba(20,35,26,.08)}
+.price-card .price{font-size:2.4rem;font-weight:800;margin:8px 0 4px}
+.price-card .price small{font-size:1rem;font-weight:600;color:var(--muted)}
+.price-card ul{list-style:none;padding:0;margin:20px 0;text-align:left}
+.price-card li{padding:8px 0;border-top:1px solid var(--line)}
+.price-card li::before{content:"✓ ";color:var(--green);font-weight:800}
+.price-card .note{font-size:13px;color:var(--muted);margin-top:16px}
+footer{background:var(--green-deep);color:#cfe3d6;padding:28px 0 110px;font-size:13px}
+footer p{margin:6px 0}
+.sticky-cta{display:none}
+@media (max-width:640px){
+.hero{padding:36px 0 44px}
+.hero h1{font-size:1.65rem}
+.visual{grid-template-columns:1fr;gap:8px}
+.arrow{transform:rotate(90deg);justify-self:center;font-size:24px}
+.stats{grid-template-columns:repeat(2,1fr)}
+.steps{grid-template-columns:1fr}
+.cta-row .cta{width:100%;text-align:center}
+body{padding-bottom:0}
+.sticky-cta{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);padding:10px 16px calc(10px + env(safe-area-inset-bottom));gap:10px;align-items:center;box-shadow:0 -4px 18px rgba(0,0,0,.12)}
+.sticky-cta .txt{flex:1;line-height:1.3}
+.sticky-cta .txt b{display:block;font-size:14px}
+.sticky-cta .txt span{font-size:12px;color:var(--muted)}
+.sticky-cta .cta{padding:12px 20px;font-size:14px;white-space:nowrap}
+footer{padding-bottom:120px}
+}
+</style>
 </head>
 <body>
-<h1>Precatório Factory — do documento bagunçado ao PDF pronto, sozinho</h1>
-<p>Para advogados, delegados e policiais que lidam com precatório e pagamento indevido.</p>
-<ol>
-<li><strong>Envie os documentos</strong> — PDF, foto ou arquivo, pelo celular ou computador.</li>
-<li><strong>O sistema organiza</strong> por data e ano e preenche a planilha de pagamento indevido.</li>
-<li><strong>Baixe o PDF pronto</strong> — sem reunião, sem esperar ninguém.</li>
-</ol>
-<a class="cta" href="https://precatorio-factory-demo.diegoferreiratrindade.workers.dev/">Testar a demonstração sozinho</a>
-<p id="demo"><strong>Demonstração:</strong> <a href="https://precatorio-factory-demo.diegoferreiratrindade.workers.dev/">abrir a demonstração oficial</a> — envie um documento de exemplo e receba a planilha e o PDF organizados. O bot confirma cada etapa e, se não conseguir classificar um documento, guarda numa fila de revisão e avisa você.</p>
-<p><strong>Preço: R$ 97 por mês</strong>, com 7 dias grátis sem cartão. Cancele quando quiser. No anual: R$ 970 por ano (2 meses de brinde).</p>
-<p><a href="https://www.asaas.com/000/c/i8vhhkwdtbfigndg" target="_blank" rel="noopener" style="display:inline-block;background:#f59e0b;color:#3b2600;font-weight:800;padding:14px 28px;border-radius:999px;text-decoration:none;font-size:16px">Assinar agora — R$ 97/mês</a></p>
-<p style="font-size:13px">Pagamento por Pix, cartão ou boleto, pelo Asaas. 7 dias grátis, sem cartão.</p>
-<p><small>Pagamento via Asaas (PIX, boleto ou cartão). Nada é cobrado automaticamente durante o teste grátis.</small></p>
+<header>
+  <div class="wrap">
+    <div class="brand">PRECATÓRIO <span>FACTORY</span></div>
+    <a class="login" href="https://precatorio-factory.diegoferreiratrindade.workers.dev/login">Entrar</a>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="wrap">
+    <h1>Do documento bagunçado ao <em>PDF pronto</em>, sozinho.</h1>
+    <p class="sub">Para advogados, delegados e policiais que lidam com precatório e pagamento indevido.</p>
+    <div class="cta-row">
+      <a class="cta" href="https://precatorio-factory.diegoferreiratrindade.workers.dev/login">Criar conta grátis — 7 dias grátis</a>
+      <a class="cta ghost" href="https://precatorio-factory-demo.diegoferreiratrindade.workers.dev/">Testar a demonstração</a>
+    </div>
+    <p class="fine">7 dias grátis na plataforma, sem cartão. Nada é cobrado durante o teste.</p>
+
+    <div class="visual">
+      <div class="mini before">
+        <span class="tag">Antes</span>
+        <h4>Documentos soltos</h4>
+        <div class="line jumble"></div>
+        <div class="line jumble"></div>
+        <div class="line jumble"></div>
+        <div class="chiprow"><span class="chip">PDF</span><span class="chip">foto</span><span class="chip">planilha</span><span class="chip">2019…2026</span></div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="mini after">
+        <span class="tag">Depois</span>
+        <h4>Tudo organizado</h4>
+        <div class="afterline"><span>2024</span><span class="yr">12 folhas</span><span class="ok">✓</span></div>
+        <div class="afterline"><span>2025</span><span class="yr">12 folhas</span><span class="ok">✓</span></div>
+        <div class="afterline"><span>2026</span><span class="yr">4 folhas</span><span class="ok">✓</span></div>
+        <div class="pdfbadge"><span>✓ PDF pronto</span><span>planilha incluída</span></div>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><b>7 dias</b><span>grátis, sem cartão</span></div>
+      <div class="stat"><b>R$ 97</b><span>por mês</span></div>
+      <div class="stat"><b>3 passos</b><span>do envio ao PDF</span></div>
+      <div class="stat"><b>1 clique</b><span>pra gerar tudo</span></div>
+    </div>
+  </div>
+</div>
+
+<section>
+  <div class="wrap">
+    <h2>Como funciona</h2>
+    <p class="lead">Três passos, sem reunião e sem esperar ninguém.</p>
+    <div class="steps">
+      <div class="step">
+        <span class="num">1</span>
+        <h3>Envie os documentos</h3>
+        <p>PDF, foto ou arquivo, pelo celular ou computador.</p>
+      </div>
+      <div class="step">
+        <span class="num">2</span>
+        <h3>O sistema organiza</h3>
+        <p>Organiza por data e ano e preenche a planilha de pagamento indevido.</p>
+      </div>
+      <div class="step">
+        <span class="num">3</span>
+        <h3>Baixe o PDF pronto</h3>
+        <p>Petição e planilha organizadas, prontas para revisar.</p>
+      </div>
+    </div>
+    <div class="audience">
+      <span>Advogados</span><span>Delegados</span><span>Policiais</span>
+    </div>
+  </div>
+</section>
+
+<section class="demo">
+  <div class="wrap">
+    <h2>Veja funcionando antes de assinar</h2>
+    <p class="lead">A demonstração é aberta e não precisa de conta.</p>
+    <div class="box">
+      <p><strong>Demonstração:</strong> <a href="https://precatorio-factory-demo.diegoferreiratrindade.workers.dev/">abrir a demonstração oficial</a> — envie um documento de exemplo e receba a planilha e o PDF organizados.</p>
+      <p style="margin-bottom:0">A ferramenta organiza e calcula a partir dos holerites. A análise jurídica e o protocolo continuam sendo do advogado.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Dúvidas frequentes</h2>
+    <p class="lead">O que perguntam antes de começar.</p>
+    <details>
+      <summary>Preciso de cartão para testar?</summary>
+      <p>Não. Os 7 dias grátis não pedem cartão. Só depois, se quiser continuar, você assina pelo Asaas.</p>
+    </details>
+    <details>
+      <summary>O que acontece quando acabam os 7 dias?</summary>
+      <p>A conta pausa e você não perde nada. É só assinar para continuar usando.</p>
+    </details>
+    <details>
+      <summary>A ferramenta substitui o advogado?</summary>
+      <p>Não. Ela organiza e calcula a partir dos holerites. A análise jurídica e o protocolo são do advogado.</p>
+    </details>
+    <details>
+      <summary>Meus documentos ficam seguros?</summary>
+      <p>O acesso é por login e senha, e cada conta só vê os próprios documentos.</p>
+    </details>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="price-card">
+      <h2 style="margin:0">Preço simples</h2>
+      <p class="price">R$ 97<small>/mês</small></p>
+      <ul>
+        <li>7 dias grátis, sem cartão</li>
+        <li>Organização por data e ano</li>
+        <li>Planilha de pagamento indevido</li>
+        <li>PDF pronto para revisar</li>
+        <li>Cancele quando quiser</li>
+      </ul>
+      <a class="cta" href="https://www.asaas.com/000/c/i8vhhkwdtbfigndg" target="_blank" rel="noopener">Assinar agora — R$ 97/mês</a>
+      <p class="note">Já testou os 7 dias grátis? A assinatura é o passo para continuar usando. O checkout do Asaas cobra a primeira mensalidade na hora — pagamento por Pix, cartão ou boleto.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <p><strong>Precatório Factory</strong> — do holerite à petição pronta em poucos cliques.</p>
+    <p>Pagamento via Asaas (Pix, boleto ou cartão). A ferramenta apoia o advogado; não substitui a análise jurídica.</p>
+  </div>
+</footer>
+
+<div class="sticky-cta">
+  <div class="txt"><b>7 dias grátis, sem cartão</b><span>R$ 97/mês depois do teste</span></div>
+  <a class="cta" href="https://precatorio-factory.diegoferreiratrindade.workers.dev/login">Criar conta grátis</a>
+</div>
 </body>
 </html>
